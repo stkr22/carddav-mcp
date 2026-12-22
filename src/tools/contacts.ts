@@ -13,11 +13,14 @@ import { ToolInputError } from '../errors.js';
 import { buildFilter, fieldsOf, whereSchema } from '../filter.js';
 import {
   boundedLimit,
+  byName,
+  getCards,
   listCards,
   resourceNameOf,
   searchCards,
+  shapeEach,
 } from '../entries.js';
-import { buildEntityId } from '../entity-id.js';
+import { buildEntityId, parseEntityId } from '../entity-id.js';
 import {
   fullContact,
   notes,
@@ -30,8 +33,8 @@ import {
   fencedUntrustedResult,
   MAX_RESULT_BYTES,
   ownWordsResult,
+  pagedResult,
   run,
-  untrustedResult,
 } from '../result.js';
 import {
   fencedTextOf,
@@ -50,12 +53,11 @@ import {
   searchField,
 } from '../schema.js';
 import { MAX_MAX_ENTRIES } from '../config.js';
-import { parseVCard, photoBytes, photoInfo } from '../vcard.js';
+import { photoBytes, photoInfo } from '../vcard.js';
 import { assertNotGroup } from '../groups.js';
 import { READ_ONLY } from './annotations.js';
 import {
   applyLimit,
-  limitNote,
   loadById,
   resolveBooks,
   type ToolContext,
@@ -79,6 +81,16 @@ import {
  */
 const MAX_PHOTO_BYTES = 512 * 1024;
 
+/** Cards per multiget in an export by id. */
+const EXPORT_BATCH = 10;
+
+function unreadableNote(unreadable: number): string {
+  return (
+    `${unreadable} card(s) could not be parsed and were left out. ` +
+    'They are usually old exports from another client.'
+  );
+}
+
 /**
  * The read tools for contacts.
  *
@@ -100,10 +112,10 @@ export function registerContactTools(
       description:
         'Contacts in one or more address books, as short summaries: name, ' +
         'organisation, title, email addresses, phone numbers, categories, ' +
-        'birthday, anniversary, and whether a photo is present. `include` ' +
-        'adds urls, addresses or messaging handles. Only these properties ' +
-        'are fetched, so this stays cheap on a large address book — ' +
-        'get_contact returns the whole card. Sorted by name; `offset` pages.',
+        'birthday and anniversary. `include` adds urls, addresses or ' +
+        'messaging handles. Only these properties are fetched, so this stays ' +
+        'cheap on a large address book — get_contact returns the whole card, ' +
+        'including whether it has a photo. Sorted by name; `offset` pages.',
       inputSchema: z.object({
         address_books: addressBooksParam,
         limit: limitParam,
@@ -147,51 +159,28 @@ export function registerContactTools(
         ]);
 
         const collected: string[] = [];
-        let unreadable = 0;
         let groupsHidden = 0;
-        const shaped: Record<string, unknown>[] = [];
-        for (const document of documents) {
-          // Parsing *and* shaping inside the guard. A card that parses and
-          // then fails to shape — `PHOTO;TYPE=constructor` reached a
-          // prototype key and put a function where a string was promised —
-          // used to take the whole listing down, where an unparseable card
-          // was merely counted. Both are one bad card among many.
-          let entry: Record<string, unknown>;
-          try {
-            const card = parseVCard(document.vcf, 'a card in the address book');
-            entry = shapeSummary(
+        const { shaped, unreadable } = shapeEach(
+          documents,
+          (card, document) => {
+            const entry = shapeSummary(
               card,
               document.book,
               document.resourceName,
-              document.etag,
-              true,
-              args.include
+              args.include,
+              books.length > 1
             );
-          } catch {
-            unreadable += 1;
-            continue;
-          }
-          if (entry.is_group === true && args.include_groups !== true) {
+            if (entry.is_group !== true || args.include_groups === true) {
+              return entry;
+            }
             groupsHidden += 1;
-            continue;
+            return undefined;
           }
-          shaped.push(entry);
-        }
-
-        shaped.sort((left, right) =>
-          String(left.formatted_name ?? '').localeCompare(
-            String(right.formatted_name ?? '')
-          )
         );
+        shaped.sort(byName);
         const offset = args.offset ?? 0;
-        const { shown, dropped } = applyLimit(shaped, limit, offset);
-        if (dropped > 0) collected.push(limitNote(dropped, limit, offset));
-        if (unreadable > 0) {
-          collected.push(
-            `${unreadable} card(s) could not be parsed and were left out. ` +
-              'They are usually old exports from another client.'
-          );
-        }
+        const { shown } = applyLimit(shaped, limit, offset);
+        if (unreadable > 0) collected.push(unreadableNote(unreadable));
         // Counted rather than merely skipped, for the same reason
         // `list_address_books` counts what the allowlist withheld: an absence
         // nobody explained reads as a non-existence, and "there are no groups
@@ -204,13 +193,15 @@ export function registerContactTools(
           );
         }
 
-        return untrustedResult({
-          contacts: shown,
-          count: shown.length,
-          total: shaped.length,
-          address_books: books.map((book) => book.path),
-          ...(collected.length > 0 ? { notes: collected } : {}),
-        });
+        return pagedResult(
+          {
+            contacts: shown,
+            total: shaped.length,
+            address_books: books.map((book) => book.path),
+            ...(collected.length > 0 ? { notes: collected } : {}),
+          },
+          { key: 'contacts', offset, total: shaped.length }
+        );
       })
   );
 
@@ -265,6 +256,7 @@ export function registerContactTools(
         'starts_with, ends_with, exists or missing. Dates match as digits, so ' +
         '{field:"BDAY", op:"contains", value:"0415"} finds 15 April however ' +
         'it is stored — for "who has a birthday soon" use upcoming_dates. ' +
+        'Phone numbers match by digits, whatever the spacing or prefix. ' +
         'Whatever the server could not filter is filtered here, and ' +
         '`matched_with` says which.',
       inputSchema: z.object({
@@ -351,45 +343,36 @@ export function registerContactTools(
           retrieved
         );
 
-        const shaped: Record<string, unknown>[] = [];
-        for (const document of outcome.documents) {
-          try {
-            const card = parseVCard(
-              document.vcf,
-              'a card in the search result'
-            );
-            shaped.push(
-              shapeSummary(
-                card,
-                document.book,
-                document.resourceName,
-                document.etag,
-                true,
-                args.include
-              )
-            );
-          } catch {
-            // Unparseable or unshapeable: one bad card among many — see
-            // `list_contacts`.
-            continue;
-          }
-        }
+        const { shaped, unreadable } = shapeEach(
+          outcome.documents,
+          (card, document) =>
+            shapeSummary(
+              card,
+              document.book,
+              document.resourceName,
+              args.include,
+              books.length > 1
+            )
+        );
+        shaped.sort(byName);
 
         const collected = [...outcome.notes];
+        if (unreadable > 0) collected.push(unreadableNote(unreadable));
         const offset = args.offset ?? 0;
-        const { shown, dropped } = applyLimit(shaped, limit, offset);
-        if (dropped > 0) collected.push(limitNote(dropped, limit, offset));
+        const { shown } = applyLimit(shaped, limit, offset);
 
-        return untrustedResult({
-          contacts: shown,
-          count: shown.length,
-          total: shaped.length,
-          matched_with: outcome.path,
-          ...(outcome.collation === undefined
-            ? {}
-            : { collation: outcome.collation }),
-          ...(collected.length > 0 ? { notes: collected } : {}),
-        });
+        return pagedResult(
+          {
+            contacts: shown,
+            total: shaped.length,
+            matched_with: outcome.path,
+            ...(outcome.collation === undefined
+              ? {}
+              : { collation: outcome.collation }),
+            ...(collected.length > 0 ? { notes: collected } : {}),
+          },
+          { key: 'contacts', offset, total: shaped.length }
+        );
       })
   );
 
@@ -498,6 +481,7 @@ export function registerContactTools(
           .optional()
           .describe('Export every card in this address book.'),
         limit: limitParam,
+        offset: offsetParam,
       }),
       annotations: READ_ONLY,
       outputSchema: z.object({
@@ -525,37 +509,63 @@ export function registerContactTools(
           MAX_MAX_ENTRIES
         );
         const { registry } = await resolveBooks(context);
-        const collected: string[] = [];
         const exported: { id: string; vcard: string }[] = [];
 
+        const offset = args.offset ?? 0;
+        let total: number;
+
         if (args.ids !== undefined) {
-          // One GET per id, sequentially, and each one carries its own 30-second
-          // timeout and its own 1 MiB read ceiling. Up to a hundred of those is
-          // fifty minutes and a hundred megabytes in the worst case, spent
-          // fetching cards the budget is about to drop anyway — so stop at the
-          // point where the answer can no longer grow. `limit` is the caller's
-          // ceiling on entries; `MAX_RESULT_BYTES` is the ceiling on the answer.
+          total = args.ids.length;
+          // Every id is checked before any request, so a bad one costs none.
+          const wanted = args.ids
+            .slice(offset, offset + limit)
+            .map((id) => ({ id, ...parseEntityId(id, registry) }));
+          // In batches, and no further than the answer can grow: a hundred
+          // cards with photos do not fit one multistatus.
           let bytes = 0;
-          for (const id of args.ids) {
-            if (exported.length >= limit || bytes > MAX_RESULT_BYTES) break;
-            const loaded = await loadById(context, registry, id);
-            // Bytes, like the budget measures — `.length` counts UTF-16 units.
-            bytes += Buffer.byteLength(loaded.vcf, 'utf8');
-            exported.push({ id, vcard: loaded.vcf });
-          }
-          const unread = args.ids.length - exported.length;
-          if (unread > 0) {
-            collected.push(
-              `${unread} of the ${args.ids.length} ids were not fetched: the ` +
-                'answer was already full. Ask for them in a second call.'
-            );
+          for (
+            let start = 0;
+            start < wanted.length && bytes <= MAX_RESULT_BYTES;
+            start += EXPORT_BATCH
+          ) {
+            const batch = wanted.slice(start, start + EXPORT_BATCH);
+            const cards = new Map<string, string>();
+            for (const path of new Set(batch.map((entry) => entry.bookPath))) {
+              const documents = await getCards(
+                context.api,
+                registry.resolve(path),
+                batch
+                  .filter((entry) => entry.bookPath === path)
+                  .map((entry) => entry.resourceName)
+              );
+              for (const document of documents) {
+                cards.set(`${path}${document.resourceName}`, document.vcf);
+              }
+            }
+            for (const entry of batch) {
+              const vcard = cards.get(`${entry.bookPath}${entry.resourceName}`);
+              if (vcard === undefined) {
+                throw new ToolInputError(
+                  `carddav-mcp: there is no card for id ${entry.id}. It may ` +
+                    'have been deleted or moved; list the address book again.'
+                );
+              }
+              bytes += Buffer.byteLength(vcard, 'utf8');
+              exported.push({ id: entry.id, vcard });
+            }
           }
         } else {
           const book = registry.resolve(args.address_book as string);
           // The whole card, not the summary projection: an export that dropped
           // the properties this server does not model would be a backup that
           // silently loses data, which is the one thing an export must not be.
-          for (const document of await listCards(context.api, [book])) {
+          const documents = await listCards(context.api, [book]);
+          // By resource name, so that pages do not depend on server order.
+          documents.sort((left, right) =>
+            left.resourceName.localeCompare(right.resourceName)
+          );
+          total = documents.length;
+          for (const document of documents.slice(offset, offset + limit)) {
             exported.push({
               id: buildEntityId(book.path, document.resourceName),
               vcard: document.vcf,
@@ -563,22 +573,24 @@ export function registerContactTools(
           }
         }
 
-        const { shown, dropped } = applyLimit(exported, limit);
-        if (dropped > 0) collected.push(limitNote(dropped, limit));
-
-        // The injection scan runs over the raw text, which is where the
-        // shapes are; the fence in the text channel is the only framing the
-        // raw export gets, so the warning goes there too.
-        const signals = assess(shown.map((entry) => entry.vcard).join('\n'));
-        return exportResult(
-          {
-            vcards: shown,
-            count: shown.length,
-            ...(collected.length > 0 ? { notes: collected } : {}),
-          },
-          shown,
-          signals.suspicious,
-          'Export fewer contacts at a time with `limit`, or name ids.'
+        return pagedResult(
+          { vcards: exported },
+          { key: 'vcards', offset, total },
+          (value) => {
+            const shown = value.vcards as typeof exported;
+            // The injection scan runs over the raw text, which is where the
+            // shapes are; the fence in the text channel is the only framing the
+            // raw export gets, so the warning goes there too.
+            const signals = assess(
+              shown.map((entry) => entry.vcard).join('\n')
+            );
+            return exportResult(
+              value,
+              shown,
+              signals.suspicious,
+              'Export fewer contacts at a time with `limit`, or name ids.'
+            );
+          }
         );
       })
   );

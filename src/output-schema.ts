@@ -152,7 +152,13 @@ export const shapedContact = z
   .looseObject({
     id: z.string(),
     uid: z.string().optional(),
-    address_book: z.string().describe('The collection path this card is in.'),
+    address_book: z
+      .string()
+      .optional()
+      .describe(
+        'The collection path this card is in. Left out of a listing of a ' +
+          'single book.'
+      ),
     etag: z.string().optional(),
     formatted_name: z.string().optional().describe('FN.'),
     name: structuredName.optional(),
@@ -183,13 +189,6 @@ export const shapedContact = z
     member_count: z.number().optional(),
     revised: z.string().optional().describe('REV, as the card spells it.'),
     version: z.string().optional(),
-    partial: z
-      .boolean()
-      .optional()
-      .describe(
-        'True when only the summary properties were retrieved. get_contact ' +
-          'returns the whole card.'
-      ),
   })
   .meta({ additionalProperties: true });
 

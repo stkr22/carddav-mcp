@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { hasControlCharacters } from './analyze.js';
 import { MAX_MAX_ENTRIES } from './config.js';
+import { daysInMonth } from './dates.js';
 import { VCARD_PROPS } from './dav-xml.js';
 import { INCLUDES } from './shape.js';
 
@@ -89,8 +90,8 @@ export const offsetParam = z
   .max(100_000)
   .optional()
   .describe(
-    'Entries to skip, for the next page. Results are sorted by name, so ' +
-      'offset=limit continues where the previous call stopped.'
+    'Entries to skip, for the next page: the value the previous answer’s ' +
+      'note names.'
   );
 
 /** The confirmation token a guarded tool hands back on its first call. */
@@ -112,6 +113,12 @@ export const typedInput = z.object({
       'TYPE parameter, e.g. work, home, cell. Written in upper case, which ' +
         'is what vCard 3.0 clients expect.'
     ),
+  types: z
+    .array(shortText)
+    .max(10)
+    .optional()
+    .describe('Several TYPEs, as get_contact reports them.'),
+  preferred: z.boolean().optional(),
 });
 
 /** A postal address on the way in. */
@@ -144,28 +151,11 @@ export const dateInput = z
   // Without a year the 29th of February is allowed: the year is unknown, and
   // it may well have been a leap year.
   .refine(
-    ({ year, month, day }) => day <= daysInMonth(month, year),
+    // Without a year a leap year stands in: 29 February may well exist.
+    ({ year, month, day }) => day <= daysInMonth(year ?? 2000, month),
     'is not a date that exists'
   );
 
-function daysInMonth(month: number, year: number | undefined): number {
-  if (month === 2) {
-    if (year === undefined) return 29;
-    const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
-    return leap ? 29 : 28;
-  }
-  return [4, 6, 9, 11].includes(month) ? 30 : 31;
-}
-
-/**
- * A whole vCard, for the cases the structured fields do not cover.
- *
- * The escape hatch, and it is deliberately narrow: it is refused unless it
- * parses, and on `update_contact` it replaces the card outright rather than
- * merging — a raw card is the caller saying they know what the whole thing
- * should be. The size cap is well under the read ceiling in `api.ts`, because a
- * card a caller typed is not a card carrying a photograph.
- */
 export const rawVCard = z
   .string()
   .min(1)

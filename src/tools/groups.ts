@@ -5,7 +5,7 @@ import type { Approver, ConfirmationStore } from 'mcp-approval';
 
 import { escapeInvisible, sanitizeShortText } from '../analyze.js';
 import { MAX_MAX_ENTRIES } from '../config.js';
-import { boundedLimit } from '../entries.js';
+import { boundedLimit, byName } from '../entries.js';
 import { parseEntityId } from '../entity-id.js';
 import type { AddressBookRegistry } from '../books.js';
 import {
@@ -20,6 +20,7 @@ import { notes, shapedGroup, untrustedFields } from '../output-schema.js';
 import {
   errorResult,
   ownWordsResult,
+  pagedResult,
   run,
   untrustedResult,
 } from '../result.js';
@@ -30,6 +31,7 @@ import {
   confirmTokenParam,
   entityId,
   limitParam,
+  offsetParam,
   shortText,
 } from '../schema.js';
 import { shapeGroup } from '../shape.js';
@@ -50,7 +52,6 @@ import {
 import { CREATE, DELETE, READ_ONLY, REPLACE } from './annotations.js';
 import {
   applyLimit,
-  limitNote,
   loadById,
   resolveBooks,
   type ToolContext,
@@ -87,6 +88,7 @@ export function registerGroupReadTools(
       inputSchema: z.object({
         address_books: addressBooksParam,
         limit: limitParam,
+        offset: offsetParam,
       }),
       annotations: READ_ONLY,
       outputSchema: z.object({
@@ -107,10 +109,8 @@ export function registerGroupReadTools(
         );
         const listed = await listGroups(context.api, books);
 
-        // Shaping inside a guard as well, as list_contacts does. A card that
-        // parses and then fails to shape is one bad card among many, not a
-        // reason to answer nothing; the unparseable ones were already counted
-        // and the shaping failures join the same count.
+        // The unparseable ones were already counted by `listGroups`, and the
+        // shaping failures join the same count.
         let unreadable = listed.unreadable;
         const shaped: Record<string, unknown>[] = [];
         for (const group of listed.groups) {
@@ -128,25 +128,25 @@ export function registerGroupReadTools(
             unreadable += 1;
           }
         }
-        shaped.sort((left, right) =>
-          String(left.name ?? '').localeCompare(String(right.name ?? ''))
-        );
+        shaped.sort(byName);
 
         const collected: string[] = [];
-        const { shown, dropped } = applyLimit(shaped, limit);
-        if (dropped > 0) collected.push(limitNote(dropped, limit));
+        const offset = args.offset ?? 0;
+        const { shown } = applyLimit(shaped, limit, offset);
         if (unreadable > 0) {
           collected.push(
             `${unreadable} card(s) could not be read and were left out.`
           );
         }
 
-        return untrustedResult({
-          groups: shown,
-          count: shown.length,
-          address_books: books.map((book) => book.path),
-          ...(collected.length > 0 ? { notes: collected } : {}),
-        });
+        return pagedResult(
+          {
+            groups: shown,
+            address_books: books.map((book) => book.path),
+            ...(collected.length > 0 ? { notes: collected } : {}),
+          },
+          { key: 'groups', offset, total: shaped.length }
+        );
       })
   );
 
@@ -377,9 +377,12 @@ export function registerGroupWriteTools(
           loaded.book
         );
 
-        const current = membersOf(loaded.card)
-          .map((reference) => memberUid(reference))
-          .filter((uid): uid is string => uid !== undefined);
+        // A member that is not a card (`mailto:` and the like) keeps its whole
+        // reference, which `setMembers` writes back as it stands. Dropping what
+        // has no UID deleted such members on any change, uncounted.
+        const current = membersOf(loaded.card).map(
+          (reference) => memberUid(reference) ?? reference
+        );
 
         const resolveList = (
           ids: readonly string[] | undefined

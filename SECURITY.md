@@ -209,7 +209,7 @@ no concept of survive because they are never touched.
 
 That invariant has a second half worth stating: a listing retrieves only the summary
 properties, so the cards it returns are _incomplete by design_ and a write built on
-one would delete everything not asked for. They are marked `partial`, and the write
+one would delete everything not asked for. The write
 path never accepts one — it issues its own `GET` every time.
 
 Never `If-Match: *` — that is the absence of the safeguard wearing its clothes. A

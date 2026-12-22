@@ -9,7 +9,6 @@ import {
   isGroup,
   parseVCard,
   readText,
-  versionOf,
   type GroupModel,
   type ICAL,
 } from './vcard.js';
@@ -190,9 +189,4 @@ export function assertNotGroup(card: ICAL.Component, tool: string): void {
         'they are enabled.'
     );
   }
-}
-
-/** The version to use when creating a group card in a book. */
-export function groupVersionOf(card: ICAL.Component): string {
-  return versionOf(card);
 }

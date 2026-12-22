@@ -13,6 +13,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-22
+
+### Fixed
+
+- `update_group` deleted members that are not cards (`mailto:`) on any change,
+  without counting them.
+- `move_contact` out of a read-only book left the contact in both books.
+- Changing `organization` or `department` dropped further `ORG` units.
+- Replacing `emails`, `phones`, `urls` or `instant_messaging` lost labels,
+  several types and the preferred flag.
+- A listing trimmed to fit the size ceiling reported the untrimmed `count` and
+  named an `offset` that skipped entries.
+- `search_contacts` was not sorted by name, so pages could overlap.
+- Groups showed `member_count: 0` in `list_contacts`.
+- The placeholder birth year 1604 was reported as a year.
+- A date search could match across the year and month (`1204` found April 2012).
+
+### Changed
+
+- **Results are compact JSON.**
+- **Listings leave out `etag`, `uid`, `version` and `partial`**, and
+  `address_book` when only one book was listed. `get_contact` has them.
+- Phone numbers are matched by digits, whatever the spacing or prefix.
+- `list_groups` and `export_contacts` take an `offset`, so a book of more than
+  500 cards can be exported in full.
+- `emails`, `phones`, `urls` and `instant_messaging` accept `types` and
+  `preferred`.
+- `get_server_info` no longer reads the whole first address book to probe it.
+- Several address books are queried in parallel, and an export by id uses
+  `addressbook-multiget`.
+- `list_contacts` no longer claims to report whether a photo is present.
+
+### Security
+
+- Updated `cross-spawn`, `ws`, `vite` and `supergateway` (4.5.0) for published
+  advisories.
+- Moved the `node:26-alpine` base image to its current build and
+  upgraded its `busybox` (CVE-2026-124747).
+- The image is scanned before it is pushed.
+
 ### Added
 
 - **`search_contacts` takes a `where` filter.** Conditions are
@@ -417,6 +457,7 @@ photos, on any server that speaks the standard.
   export that keeps the properties this server does not model — because an
   export that dropped them would be a backup that silently loses data.
 
+[0.2.0]: https://github.com/stkr22/carddav-mcp/releases/tag/v0.2.0
 [0.1.4]: https://github.com/ni-c/carddav-mcp/releases/tag/v0.1.4
 [0.1.3]: https://github.com/ni-c/carddav-mcp/releases/tag/v0.1.3
 [0.1.2]: https://github.com/ni-c/carddav-mcp/releases/tag/v0.1.2

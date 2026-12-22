@@ -103,12 +103,3 @@ export function applyLimit<T>(
   const dropped = Math.max(0, items.length - offset - shown.length);
   return { shown, dropped };
 }
-
-/** The note a truncated listing carries, naming what to do about it. */
-export function limitNote(dropped: number, limit: number, offset = 0): string {
-  return (
-    `${dropped} more entr${dropped === 1 ? 'y' : 'ies'} matched than the ` +
-    `limit of ${limit}. Raise limit, pass offset=${offset + limit} for the ` +
-    'next page, or narrow the request with search_contacts.'
-  );
-}

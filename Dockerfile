@@ -8,7 +8,7 @@
 # (.github/scripts/check-base-image-pin.sh): `node:lts-alpine` and
 # `node:26-alpine` must resolve to the same digest, and the digest pinned below
 # must be a Node 26 image. The day 26 leaves LTS, that fails.
-FROM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS build
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts
@@ -17,9 +17,13 @@ COPY src ./src
 RUN npm run build && npm prune --omit=dev --ignore-scripts
 
 # Runtime
-FROM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS runtime
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
+
+# Alpine has a fixed busybox (CVE-2026-124747) that the node image does not carry
+# yet. Droppable once a newer base pin does.
+RUN apk upgrade --no-cache busybox busybox-binsh ssl_client
 
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
@@ -59,16 +63,13 @@ ENTRYPOINT ["node", "dist/index.js"]
 # Fork addition (stkr22): Streamable HTTP for in-cluster use. The server only
 # speaks stdio, so supergateway serves it on :8000/mcp. This is the last stage,
 # so it is the default build target; `--target runtime` gives the stdio image.
-# docker/mcp-http/package-lock.json pins the gateway's full dependency tree. It
-# overrides zod to 4.x: supergateway still asks for 3.x, which is inside the range
-# of a high advisory (GHSA-mrhx-c7xc-m3w5) that has no 3.x fix, and the gateway
-# runs fine on 4.x (initialize and tools/list checked through it).
+# docker/mcp-http/package-lock.json pins the gateway's full dependency tree.
 # Inbound auth: docker/mcp-http/entrypoint.sh turns MCP_API_KEYS (comma-separated)
 # into supergateway's --apiKey flags and refuses to start without one unless
 # MCP_ALLOW_NO_AUTH=true. Clients send `Authorization: Bearer <key>`; /healthz stays
 # open for the probes. The network policy in front is still worth having.
 # ---------------------------------------------------------------------------
-FROM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS gateway
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS gateway
 WORKDIR /gateway
 COPY docker/mcp-http/package.json docker/mcp-http/package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund

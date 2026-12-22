@@ -17,17 +17,12 @@ import { ToolInputError } from '../errors.js';
 import { boundedLimit, searchCards } from '../entries.js';
 import type { Node } from '../filter.js';
 import { notes, untrustedFields } from '../output-schema.js';
-import { run, untrustedResult } from '../result.js';
+import { pagedResult, run } from '../result.js';
 import { addressBooksParam, limitParam, offsetParam } from '../schema.js';
 import { shapeSummary } from '../shape.js';
 import { parseVCard, readDate } from '../vcard.js';
 import { READ_ONLY } from './annotations.js';
-import {
-  applyLimit,
-  limitNote,
-  resolveBooks,
-  type ToolContext,
-} from './common.js';
+import { applyLimit, resolveBooks, type ToolContext } from './common.js';
 
 const KINDS = ['birthday', 'anniversary'] as const;
 type Kind = (typeof KINDS)[number];
@@ -192,9 +187,7 @@ export function registerDateTools(
             const entry = shapeSummary(
               card,
               document.book,
-              document.resourceName,
-              document.etag,
-              true
+              document.resourceName
             );
             if (entry.is_group === true) continue;
             contact = Object.fromEntries(
@@ -246,10 +239,9 @@ export function registerDateTools(
             String(left.kind).localeCompare(String(right.kind))
         );
         const offset = args.offset ?? 0;
-        const { shown, dropped } = applyLimit(events, limit, offset);
+        const { shown } = applyLimit(events, limit, offset);
 
         const collected = [...outcome.notes];
-        if (dropped > 0) collected.push(limitNote(dropped, limit, offset));
         if (unusable > 0) {
           collected.push(
             `${unusable} card(s) had a date or a card this server could not ` +
@@ -265,17 +257,19 @@ export function registerDateTools(
           );
         }
 
-        return untrustedResult({
-          today: formatYmd(today),
-          timezone: zoneName(),
-          from: formatYmd(window.from),
-          to: formatYmd(window.to),
-          events: shown,
-          count: shown.length,
-          total: events.length,
-          matched_with: outcome.path,
-          ...(collected.length > 0 ? { notes: collected } : {}),
-        });
+        return pagedResult(
+          {
+            today: formatYmd(today),
+            timezone: zoneName(),
+            from: formatYmd(window.from),
+            to: formatYmd(window.to),
+            events: shown,
+            total: events.length,
+            matched_with: outcome.path,
+            ...(collected.length > 0 ? { notes: collected } : {}),
+          },
+          { key: 'events', offset, total: events.length }
+        );
       })
   );
 }

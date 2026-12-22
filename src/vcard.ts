@@ -313,14 +313,14 @@ export function readTyped(card: ICAL.Component, name: string): TypedValue[] {
 export function readStructured(
   card: ICAL.Component,
   name: string,
-  length: number
+  length?: number
 ): string[] {
   const prop = card.getFirstProperty(name);
   if (prop === null || prop === undefined) return [];
   const raw = propertyValue(prop);
   const parts = Array.isArray(raw) ? raw : [raw];
   const out: string[] = [];
-  for (let index = 0; index < length; index += 1) {
+  for (let index = 0; index < (length ?? parts.length); index += 1) {
     const part = parts[index];
     out.push(
       Array.isArray(part)
@@ -674,24 +674,77 @@ export function writeText(
 export interface TypedInput {
   value: string;
   type?: string | undefined;
+  types?: string[] | undefined;
+  preferred?: boolean | undefined;
 }
 
-/** Replaces every occurrence of a typed property with the given list. */
+/** Applies `type`, `types` and `preferred`; what was left out is left alone. */
+function applyTypes(
+  prop: ICAL.Property,
+  entry: TypedInput,
+  version: VCardVersion
+): void {
+  const named =
+    entry.types ?? (entry.type === undefined ? undefined : [entry.type]);
+  if (named === undefined && entry.preferred === undefined) return;
+  const preferred = entry.preferred ?? isPreferred(prop);
+  const types = (named ?? typesOf(prop))
+    .map((type) => type.trim().toUpperCase())
+    .filter((type) => type.length > 0 && type !== 'PREF');
+  // 3.0 spells preference as a type, 4.0 as a parameter of its own.
+  if (preferred && version === '3.0') types.push('PREF');
+  prop.removeParameter('type');
+  prop.removeParameter('pref');
+  const [first] = types;
+  if (first !== undefined) {
+    prop.setParameter('type', types.length === 1 ? first : types);
+  }
+  if (preferred && version === '4.0') prop.setParameter('pref', '1');
+}
+
+/**
+ * Replaces the occurrences of a typed property with the given list.
+ *
+ * An entry whose value is already on the card keeps that property — its group,
+ * its `X-ABLabel` and every parameter the caller did not name. A removed
+ * property takes its group's label with it.
+ */
 export function writeTyped(
   card: ICAL.Component,
   name: string,
   entries: readonly TypedInput[] | null | undefined
 ): void {
   if (entries === undefined) return;
+  const version = versionOf(card);
+  const unused = [...card.getAllProperties(name)];
   card.removeAllProperties(name);
-  if (entries === null) return;
-  for (const entry of entries) {
-    const prop = new ICAL.Property(name, card);
-    if (entry.type !== undefined && entry.type.trim().length > 0) {
-      prop.setParameter('type', entry.type.trim().toUpperCase());
+  for (const entry of entries ?? []) {
+    const value = foldNewlines(entry.value);
+    const index = unused.findIndex(
+      (prop) => String(propertyValue(prop) ?? '') === value
+    );
+    let prop = index < 0 ? undefined : unused.splice(index, 1)[0];
+    if (prop === undefined) {
+      prop = new ICAL.Property(name, card);
+      prop.setValue(value);
     }
-    prop.setValue(foldNewlines(entry.value));
+    applyTypes(prop, entry, version);
     card.addProperty(prop);
+  }
+  for (const prop of unused) removeOrphanedLabel(card, prop);
+}
+
+function removeOrphanedLabel(
+  card: ICAL.Component,
+  removed: ICAL.Property
+): void {
+  const group = removed.getParameter('group');
+  if (group === undefined || group === null) return;
+  const inGroup = card
+    .getAllProperties()
+    .filter((prop) => prop.getParameter('group') === group);
+  if (inGroup.every((prop) => prop.name === 'x-ablabel')) {
+    for (const label of inGroup) card.removeProperty(label);
   }
 }
 

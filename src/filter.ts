@@ -239,6 +239,54 @@ const fold = (value: string): string =>
   stripInvisible(value).trim().toLowerCase();
 const digitsOf = (value: string): string => value.replace(/\D+/g, '');
 
+/** The date part of a stored date, as digits. */
+const dateDigits = (value: string): string =>
+  digitsOf(value.split(/t/i)[0] ?? '');
+
+/**
+ * Substring match on a date that may only start at the year, month or day.
+ * Without that, `1204` (4 December) matched 1 April 2012, `2012-04-01`.
+ */
+function dateContains(digits: string, needle: string): boolean {
+  const starts =
+    digits.length === 8 ? [0, 4, 6] : digits.length === 4 ? [0, 2] : undefined;
+  return starts === undefined
+    ? digits.includes(needle)
+    : starts.some((start) => digits.startsWith(needle, start));
+}
+
+/** Fewer digits than this are not treated as part of a phone number. */
+const MIN_PHONE_DIGITS = 4;
+
+/** Whether a term reads as a phone number, to be compared digit by digit. */
+function isPhoneTerm(field: VCardProp, term: string): boolean {
+  return (
+    field === 'TEL' &&
+    /^[+\d\s()./-]+$/.test(term) &&
+    digitsOf(term).length >= MIN_PHONE_DIGITS
+  );
+}
+
+/**
+ * Digits against digits. A leading `00` is the `+` spelled out, and a single
+ * leading `0` is the national trunk prefix an international number drops.
+ */
+function phoneMatches(raw: string, term: string, op: FilterOp): boolean {
+  const value = digitsOf(raw).replace(/^00/, '');
+  const digits = digitsOf(term).replace(/^00/, '');
+  const local = digits.replace(/^0/, '');
+  switch (op) {
+    case 'contains':
+      return value.includes(digits) || value.includes(local);
+    case 'ends_with':
+      return value.endsWith(digits) || value.endsWith(local);
+    case 'starts_with':
+      return value.startsWith(digits);
+    default:
+      return value === digits;
+  }
+}
+
 /**
  * Whether a card satisfies the tree.
  *
@@ -269,15 +317,18 @@ function leafMatches(card: ICAL.Component, leaf: Leaf): boolean {
   if (leaf.op === 'missing') return values.length === 0;
 
   const term = leaf.value ?? '';
+  if (isPhoneTerm(leaf.field, term)) {
+    return values.some((raw) => phoneMatches(raw, term, leaf.op));
+  }
   const numeric = DATE_FIELDS.has(leaf.field) && digitsOf(term).length > 0;
   const needle = numeric ? digitsOf(term) : fold(term);
   if (needle.length === 0) return false;
 
   return values.some((raw) => {
-    const value = numeric ? digitsOf(raw) : fold(raw);
+    const value = numeric ? dateDigits(raw) : fold(raw);
     switch (leaf.op) {
       case 'contains':
-        return value.includes(needle);
+        return numeric ? dateContains(value, needle) : value.includes(needle);
       case 'equals':
         return value === needle;
       case 'starts_with':
@@ -342,6 +393,8 @@ const WIRE_MATCH: Record<
 function pushable(leaf: Leaf): boolean {
   if (leaf.op === 'exists' || leaf.op === 'missing') return true;
   if (DATE_FIELDS.has(leaf.field)) return false;
+  // Stored with whatever spacing the writing client chose.
+  if (isPhoneTerm(leaf.field, leaf.value ?? '')) return false;
   if (COMPOUND_FIELDS.has(leaf.field) && leaf.op !== 'contains') return false;
   return !/[\\,;]/.test(leaf.value ?? '');
 }

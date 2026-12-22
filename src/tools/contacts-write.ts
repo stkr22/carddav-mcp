@@ -27,6 +27,7 @@ import { assertNotGroup } from '../groups.js';
 import { readText } from '../vcard.js';
 import {
   applyFields,
+  assertWritable,
   blankCard,
   cardFromRaw,
   changeDigest,
@@ -168,7 +169,9 @@ export function registerContactWriteTools(
         'was — including properties this server does not model. Guarded by ' +
         'the card’s ETag, so a change made elsewhere in the meantime is ' +
         'refused rather than overwritten. A CardDAV server keeps no version ' +
-        'history, so a person is asked first.',
+        'history, so a person is asked first. A list replaces the stored ' +
+        'one; an email, phone, url or handle whose value is already on the ' +
+        'card keeps its types and label unless they are given.',
       inputSchema: z.object({
         id: entityId,
         ...fieldSchema,
@@ -429,6 +432,9 @@ export function registerContactWriteTools(
         }
         // Validated before anybody is asked, so an approval is not spent on a
         // call that was going to be refused anyway.
+        // The source too: the copy would succeed and the delete be refused,
+        // leaving the contact in both books.
+        assertWritable(loaded.book);
         if (destination.readOnly) {
           return errorResult(
             `carddav-mcp: ${destination.path} is read-only for this account, ` +

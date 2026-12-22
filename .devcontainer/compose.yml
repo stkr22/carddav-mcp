@@ -10,6 +10,8 @@ services:
     command: sleep infinity
     userns_mode: 'keep-id' # Podman: keeps your host UID
     working_dir: /workspaces/carddav-mcp
+    environment:
+      CARDDAV_TEST_URL: http://radicale:5232
     volumes:
       - ..:/workspaces/carddav-mcp:cached
 
@@ -24,7 +26,6 @@ services:
   # suite from the host with test/integration/compose.yml.
   radicale:
     image: ${RADICALE_IMAGE:-docker.io/tomsquest/docker-radicale:3.8.0.0}
-    network_mode: 'service:app'
     volumes:
       - ../test/integration/radicale/config:/etc/radicale/config:ro
       - ../test/integration/radicale/users:/etc/radicale/users:ro

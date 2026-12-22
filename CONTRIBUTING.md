@@ -116,7 +116,7 @@ target is lost and it connects to whatever its own catalogue file lists instead.
 - **Writes stay read-modify-write, over a card fetched for the purpose.** Rebuilding
   from the fields this server models silently discards the ones it does not — the
   photo, the `X-` properties some phone wrote. And a card from a _listing_ is
-  incomplete by construction: it carries `partial: true`, and the write path must
+  incomplete by construction: the write path must
   keep re-fetching rather than trusting one. Never send `If-Match: *`.
 - **The vCard version matters in non-obvious ways.** `VERSION` must be the first
   property or ical.js reads the card under a different grammar than it parsed it

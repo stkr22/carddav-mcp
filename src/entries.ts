@@ -1,6 +1,7 @@
 import { CardDavApiError, type CardDavApi } from './api.js';
 import { resourceUrl, type AddressBookEntry } from './books.js';
 import {
+  addressbookMultigetBody,
   addressbookQueryBody,
   addressbookSearchBody,
   textOf,
@@ -109,11 +110,79 @@ export async function listCards(
   props?: readonly VCardProp[]
 ): Promise<ResourceDocument[]> {
   const body = addressbookQueryBody(props);
-  const all: ResourceDocument[] = [];
-  for (const book of books) {
-    all.push(...(await queryBook(api, book, body)));
+  const perBook = await mapBooks(books, (book) => queryBook(api, book, body));
+  return perBook.flat();
+}
+
+/** How many address books are queried at once. */
+const BOOK_CONCURRENCY = 4;
+
+/**
+ * `fn` over every book, answers in the order asked. The first goes alone: with a
+ * refused password it throws before others can add to the provider's count of
+ * failed logins. The rest go a few at a time.
+ */
+async function mapBooks<T>(
+  books: readonly AddressBookEntry[],
+  fn: (book: AddressBookEntry) => Promise<T>
+): Promise<T[]> {
+  const out: T[] = [];
+  let size = 1;
+  for (let index = 0; index < books.length;) {
+    const batch = books.slice(index, index + size);
+    out.push(...(await Promise.all(batch.map(fn))));
+    index += size;
+    size = BOOK_CONCURRENCY;
   }
-  return all;
+  return out;
+}
+
+/** Cards named by resource, fetched in one `addressbook-multiget`. */
+export async function getCards(
+  api: CardDavApi,
+  book: AddressBookEntry,
+  resourceNames: readonly string[]
+): Promise<ResourceDocument[]> {
+  const hrefs = resourceNames.map((name) => resourceUrl(book, name));
+  return queryBook(api, book, addressbookMultigetBody(hrefs));
+}
+
+/** Listing order, shared so that a page boundary means the same everywhere. */
+export function byName(
+  left: Record<string, unknown>,
+  right: Record<string, unknown>
+): number {
+  return String(left.formatted_name ?? left.name ?? '').localeCompare(
+    String(right.formatted_name ?? right.name ?? '')
+  );
+}
+
+/**
+ * Parses and shapes each card, counting the ones that fail.
+ *
+ * Both inside the guard: a card that parses and then fails to shape is one bad
+ * card among many, not a reason to answer nothing. `shape` returns undefined to
+ * leave a card out.
+ */
+export function shapeEach(
+  documents: readonly ResourceDocument[],
+  shape: (
+    card: ICAL.Component,
+    document: ResourceDocument
+  ) => Record<string, unknown> | undefined
+): { shaped: Record<string, unknown>[]; unreadable: number } {
+  const shaped: Record<string, unknown>[] = [];
+  let unreadable = 0;
+  for (const document of documents) {
+    try {
+      const card = parseVCard(document.vcf, 'a card in the address book');
+      const entry = shape(card, document);
+      if (entry !== undefined) shaped.push(entry);
+    } catch {
+      unreadable += 1;
+    }
+  }
+  return { shaped, unreadable };
 }
 
 /**
@@ -173,14 +242,14 @@ export async function searchCards(
   const notes: string[] = [];
   let path: SearchPath = 'server-filter';
   let collation: string | undefined;
-  const all: ResourceDocument[] = [];
 
   const plan = planServerFilter(filter);
   if (plan === undefined) {
     path = 'client-filter';
     notes.push(
       'This filter cannot be narrowed on the server (it negates a condition ' +
-        'or compares a date), so every card was fetched and matched here.'
+        'or compares a date or a phone number), so every card was fetched and ' +
+        'matched here.'
     );
   } else if (!plan.exact) {
     path = 'server-prefilter';
@@ -190,8 +259,8 @@ export async function searchCards(
   // an absent *key*, not a key holding `undefined`.
   const narrowing = props === undefined ? {} : { props };
 
-  for (const book of books) {
-    let documents: ResourceDocument[] | undefined;
+  const perBook = await mapBooks(books, async (book) => {
+    let documents: ResourceDocument[];
     try {
       documents = await queryBook(
         api,
@@ -238,8 +307,9 @@ export async function searchCards(
         throw error;
       }
     }
-    all.push(...documents);
-  }
+    return documents;
+  });
+  const all = perBook.flat();
 
   // The local pass, always. See the docblock: a server that returns too much
   // looks exactly like one that matched correctly.
