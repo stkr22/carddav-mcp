@@ -21,6 +21,10 @@ FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee8
 WORKDIR /app
 ENV NODE_ENV=production
 
+# Alpine has a fixed busybox (CVE-2026-124747) that the node image does not carry
+# yet. Droppable once a newer base pin does.
+RUN apk upgrade --no-cache busybox busybox-binsh ssl_client
+
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 # The server reports its version from package.json at runtime. The lockfile is
