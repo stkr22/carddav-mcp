@@ -52,7 +52,7 @@ Takes no parameters.
 
 **List contacts** — read-only, **essential**
 
-Contacts in one or more address books, as short summaries: name, organisation, title, email addresses, phone numbers, categories, birthday and anniversary. `include` adds urls, addresses or messaging handles. Only these properties are fetched, so this stays cheap on a large address book — get_contact returns the whole card, including whether it has a photo. Sorted by name; `offset` pages. `etag`, `uid` and `version` are left to get_contact, and `address_book` is named only when more than one book was listed.
+Contacts in one or more address books, as short summaries: name, organisation, title, email addresses, phone numbers, categories, birthday and anniversary. `include` adds urls, addresses or messaging handles. Only these properties are fetched, so this stays cheap on a large address book — get_contact returns the whole card, including whether it has a photo. Sorted by name; `offset` pages. `types` and `preferred` appear only where the card states them. `etag`, `uid`, `version`, `revised` and `photo` are left to get_contact, and `address_book` is named only when more than one book was listed.
 
 The answer carries `total`, the number of contacts before `limit` and `offset`, and a note naming the `offset` of the next page when it was cut short.
 
@@ -156,19 +156,20 @@ This is the one tool whose two channels differ on purpose. `structuredContent` c
 | `ids` | string[] | no | Specific contacts. Leave out to export a whole book. |
 | `address_book` | string | no | Export every card in this address book. |
 | `limit` | integer | no | How many entries to return. Defaults to CARDDAV_MAX_CONTACTS, at most 500. |
-| `offset` | integer | no | Entries to skip, for the next page. A book larger than one answer is exported page by page. |
+| `offset` | integer | no | Entries to skip, for the next page. A book larger than one answer is exported page by page, and a card too large for any answer is named with the offset that continues after it. |
 
 ### `list_changes`
 
 **What changed in an address book** — read-only
 
-Cards created, changed or deleted since a sync token, using RFC 6578. Call it once without a token to get the current token, then again later with it. Not every server implements this — get_server_info reports whether this one does.
+Cards created, changed or deleted since a sync token, using RFC 6578. list_address_books reports the current sync_token: keep it, and pass it here later. Not every server implements this — get_server_info reports whether this one does.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `address_book` | string | yes | An address book id from list_address_books — its collection path. A full URL or the final path segment work too. |
-| `sync_token` | string | no | The token from a previous call. Left out, this returns the current token and every card, which is the initial sync. |
+| `sync_token` | string | no | The token from a previous call. Left out, this returns the current token and lists every card, which is the initial sync. |
 | `limit` | integer | no | How many entries to return. Defaults to CARDDAV_MAX_CONTACTS, at most 500. |
+| `offset` | integer | no | Entries to skip, for the next page. Keep the sync_token of the first page, and use it only once every page is read. |
 
 ### `list_groups`
 
@@ -231,7 +232,7 @@ Adds a card to an address book. The UID and the file name are generated here. Th
 
 Changes the fields named and leaves everything else exactly as it was — including properties this server does not model. Guarded by the card’s ETag, so a change made elsewhere in the meantime is refused rather than overwritten. A CardDAV server keeps no version history, so a person is asked first.
 
-A list (`emails`, `phones`, `urls`, `instant_messaging`) replaces the stored one. An entry whose value is already on the card keeps its types and label; `type`, `types` and `preferred` change them.
+A list (`emails`, `phones`, `urls`, `instant_messaging`, `addresses`) replaces the stored one. An entry whose value is already on the card keeps its types and label; `type`, `types` and `preferred` change them.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
@@ -274,7 +275,7 @@ Removes a card. Cannot be undone — a CardDAV server has no trash and no versio
 
 **Move a contact to another address book** — write, destructive
 
-Copies a card into another address book and removes it from the first. The id changes, because an id names a card in a collection. There is no transaction behind this: the copy is verified before the original is removed.
+Copies a card into another address book and removes it from the first. The id changes, because an id names a card in a collection, and a group in the first book no longer finds the contact. There is no transaction behind this: the original is removed only after the server accepted the copy.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |

@@ -293,8 +293,13 @@ describe('contacts', () => {
       (contact) => contact.formatted_name === 'Pictured Person'
     );
     expect(pictured).toBeDefined();
+    // Radicale answers a partial retrieval with the whole card, so the listing
+    // has to drop the photo itself; `get_contact` is where it is reported.
+    expect(pictured).not.toHaveProperty('photo');
+    const read = data(await asking.call('get_contact', { id: pictured?.id }));
     expect(
-      (pictured?.photo as Record<string, unknown> | undefined)?.storage
+      ((read.contact as Record<string, unknown>).photo as { storage?: string })
+        ?.storage
     ).toBe('inline');
 
     const raw = await asking.raw('get_contact_photo', { id: pictured?.id });

@@ -8,7 +8,7 @@ import {
   type VCardProp,
 } from './dav-xml.js';
 import { ToolInputError } from './errors.js';
-import { readList, type ICAL } from './vcard.js';
+import { propertyValues, readList, type ICAL } from './vcard.js';
 
 /**
  * Search filters: what a caller asks, what is sent to the server, and what is
@@ -67,17 +67,10 @@ const filterValue = z
 /** One condition: a property, an operator and (usually) a value. */
 export const filterLeaf = z
   .object({
-    field: filterField.describe(
-      'The vCard property. BDAY and ANNIVERSARY are compared as digits, so ' +
-        '"0415" matches 1990-04-15, 19900415 and --0415 alike.'
-    ),
-    op: z
-      .enum(FILTER_OPS)
-      .describe(
-        'contains, equals, starts_with and ends_with compare text ' +
-          'case-insensitively. exists and missing take no value: they ask ' +
-          'whether the card has the property at all.'
-      ),
+    // No descriptions: this is emitted three times over, and the tool's own
+    // description explains both.
+    field: filterField,
+    op: z.enum(FILTER_OPS),
     value: filterValue.optional(),
   })
   .refine(
@@ -166,6 +159,9 @@ export const DEFAULT_QUERY_FIELDS: readonly VCardProp[] = [
  * and a phrase search never found her. Splitting only ever adds matches: every
  * card a phrase matched also matches its words.
  *
+ * A query that is one phone number as a whole may also match as one: split,
+ * `089 123456` asks for a `089` that `+49 89 123456` does not contain.
+ *
  * Returns `undefined` for no condition at all, which the caller turns into a
  * refusal.
  */
@@ -185,16 +181,29 @@ export function buildFilter(input: {
       );
     }
     const fields = input.fields ?? DEFAULT_QUERY_FIELDS;
-    for (const word of words) {
+    const perWord = words.map((word): Node => ({
+      kind: 'or',
+      children: fields.map((field): Leaf => ({
+        kind: 'leaf',
+        field,
+        op: 'contains',
+        value: word,
+      })),
+    }));
+    if (
+      words.length > 1 &&
+      fields.includes('TEL') &&
+      isPhoneTerm('TEL', input.query)
+    ) {
       parts.push({
         kind: 'or',
-        children: fields.map((field): Leaf => ({
-          kind: 'leaf',
-          field,
-          op: 'contains',
-          value: word,
-        })),
+        children: [
+          { kind: 'leaf', field: 'TEL', op: 'contains', value: input.query },
+          { kind: 'and', children: perWord },
+        ],
       });
+    } else {
+      parts.push(...perWord);
     }
   }
 
@@ -235,6 +244,9 @@ export function fieldsOf(node: Node): VCardProp[] {
 /** Properties whose value is a date, compared as digits. */
 const DATE_FIELDS: ReadonlySet<VCardProp> = new Set(['BDAY', 'ANNIVERSARY']);
 
+/** Properties made of `;`-separated components. */
+const STRUCTURED_FIELDS: ReadonlySet<VCardProp> = new Set(['N', 'ORG', 'ADR']);
+
 const fold = (value: string): string =>
   stripInvisible(value).trim().toLowerCase();
 const digitsOf = (value: string): string => value.replace(/\D+/g, '');
@@ -258,22 +270,26 @@ function dateContains(digits: string, needle: string): boolean {
 /** Fewer digits than this are not treated as part of a phone number. */
 const MIN_PHONE_DIGITS = 4;
 
+/** Without a leading `00`, which is `+` spelled out, and the `(0)` of `+49 (0)89`. */
+const phoneDigits = (value: string): string =>
+  digitsOf(value.replace('(0)', '')).replace(/^00/, '');
+
 /** Whether a term reads as a phone number, to be compared digit by digit. */
 function isPhoneTerm(field: VCardProp, term: string): boolean {
   return (
     field === 'TEL' &&
     /^[+\d\s()./-]+$/.test(term) &&
-    digitsOf(term).length >= MIN_PHONE_DIGITS
+    phoneDigits(term).length >= MIN_PHONE_DIGITS
   );
 }
 
 /**
- * Digits against digits. A leading `00` is the `+` spelled out, and a single
- * leading `0` is the national trunk prefix an international number drops.
+ * Digits against digits. A single leading `0` is the national trunk prefix an
+ * international number drops.
  */
 function phoneMatches(raw: string, term: string, op: FilterOp): boolean {
-  const value = digitsOf(raw).replace(/^00/, '');
-  const digits = digitsOf(term).replace(/^00/, '');
+  const value = phoneDigits(raw);
+  const digits = phoneDigits(term);
   const local = digits.replace(/^0/, '');
   switch (op) {
     case 'contains':
@@ -312,7 +328,18 @@ export function matchesFilter(card: ICAL.Component, node: Node): boolean {
 }
 
 function leafMatches(card: ICAL.Component, leaf: Leaf): boolean {
-  const values = readList(card, leaf.field.toLowerCase());
+  const name = leaf.field.toLowerCase();
+  const values = readList(card, name);
+  // `equals` "Acme" has to find `Acme;Research`, so each component counts too.
+  if (STRUCTURED_FIELDS.has(leaf.field)) {
+    values.push(
+      ...card
+        .getAllProperties(name)
+        .flatMap((prop) => propertyValues(prop).flat(2))
+        .map((part) => String(part ?? '').trim())
+        .filter((part) => part.length > 0)
+    );
+  }
   if (leaf.op === 'exists') return values.length > 0;
   if (leaf.op === 'missing') return values.length === 0;
 

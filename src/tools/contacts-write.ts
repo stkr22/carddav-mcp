@@ -32,6 +32,7 @@ import {
   cardFromRaw,
   changeDigest,
   changedFieldNames,
+  CONTACT_FIELD_KEYS,
   createCard,
   deleteCard,
   hasAnyField,
@@ -170,8 +171,8 @@ export function registerContactWriteTools(
         'the card’s ETag, so a change made elsewhere in the meantime is ' +
         'refused rather than overwritten. A CardDAV server keeps no version ' +
         'history, so a person is asked first. A list replaces the stored ' +
-        'one; an email, phone, url or handle whose value is already on the ' +
-        'card keeps its types and label unless they are given.',
+        'one; an entry whose value is already on the card keeps its types ' +
+        'and label unless they are given.',
       inputSchema: z.object({
         id: entityId,
         ...fieldSchema,
@@ -396,9 +397,10 @@ export function registerContactWriteTools(
       title: 'Move a contact to another address book',
       description:
         'Copies a card into another address book and removes it from the ' +
-        'first. The id changes, because an id names a card in a collection. ' +
-        'There is no transaction behind this: the copy is verified before the ' +
-        'original is removed.',
+        'first. The id changes, because an id names a card in a collection, ' +
+        'and a group in the first book no longer finds the contact. There is ' +
+        'no transaction behind this: the original is removed only after the ' +
+        'server accepted the copy.',
       inputSchema: z.object({
         id: entityId,
         destination: addressBookRef.describe(
@@ -432,15 +434,7 @@ export function registerContactWriteTools(
         }
         // Validated before anybody is asked, so an approval is not spent on a
         // call that was going to be refused anyway.
-        // The source too: the copy would succeed and the delete be refused,
-        // leaving the contact in both books.
-        assertWritable(loaded.book);
-        if (destination.readOnly) {
-          return errorResult(
-            `carddav-mcp: ${destination.path} is read-only for this account, ` +
-              'so nothing can be moved into it.'
-          );
-        }
+        assertWritable(destination);
 
         const outcome = await approval.requestApproval(
           server,
@@ -512,39 +506,12 @@ export function registerContactWriteTools(
   );
 }
 
-/**
- * The contact fields out of a tool's arguments.
- *
- * Written out rather than derived by omitting the non-field keys, so that a new
- * argument on a tool cannot accidentally become a field, and a new field that
- * is not listed here fails a test rather than being silently ignored.
- */
+/** The contact fields out of a tool's arguments. */
 function pickFields(args: Record<string, unknown>): ContactFields {
-  const out: ContactFields = {};
-  const copy = <K extends keyof ContactFields>(key: K): void => {
-    if (Object.hasOwn(args, key) && args[key] !== undefined) {
-      out[key] = args[key] as ContactFields[K];
-    }
-  };
-  copy('formatted_name');
-  copy('given_name');
-  copy('family_name');
-  copy('additional_names');
-  copy('name_prefix');
-  copy('name_suffix');
-  copy('nickname');
-  copy('organization');
-  copy('department');
-  copy('title');
-  copy('role');
-  copy('emails');
-  copy('phones');
-  copy('urls');
-  copy('instant_messaging');
-  copy('addresses');
-  copy('birthday');
-  copy('anniversary');
-  copy('note');
-  copy('categories');
-  return out;
+  return Object.fromEntries(
+    CONTACT_FIELD_KEYS.filter((key) => args[key] !== undefined).map((key) => [
+      key,
+      args[key],
+    ])
+  );
 }

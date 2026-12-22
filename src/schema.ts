@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { hasControlCharacters } from './analyze.js';
+import { hasControlCharacters, MAX_NOTE_CHARS } from './analyze.js';
 import { MAX_MAX_ENTRIES } from './config.js';
 import { daysInMonth } from './dates.js';
 import { VCARD_PROPS } from './dav-xml.js';
@@ -26,7 +26,7 @@ import { INCLUDES } from './shape.js';
 /** Multi-line text a caller may put into a card: a note, a label. */
 export const cardText = z
   .string()
-  .max(8192)
+  .max(MAX_NOTE_CHARS)
   .refine(
     (value) => !hasControlCharacters(value, { allowNewlines: true }),
     'must not contain control characters'
@@ -104,26 +104,20 @@ export const confirmTokenParam = z
       'own previous refusal, quoted back to confirm.'
   );
 
-/** One typed value on the way in — an email address, a phone number, a URL. */
-export const typedInput = z.object({
-  value: shortText,
-  type: shortText
-    .optional()
-    .describe(
-      'TYPE parameter, e.g. work, home, cell. Written in upper case, which ' +
-        'is what vCard 3.0 clients expect.'
-    ),
-  types: z
-    .array(shortText)
-    .max(10)
-    .optional()
-    .describe('Several TYPEs, as get_contact reports them.'),
+/** TYPE and preference, which a typed value and an address share. */
+const typeInput = {
+  // Short: emitted for each of five lists, in two tools.
+  type: shortText.optional().describe('e.g. work, home, cell'),
+  types: z.array(shortText).max(10).optional().describe('Several of them.'),
   preferred: z.boolean().optional(),
-});
+};
+
+/** One typed value on the way in — an email address, a phone number, a URL. */
+export const typedInput = z.object({ value: shortText, ...typeInput });
 
 /** A postal address on the way in. */
 export const addressInput = z.object({
-  type: shortText.optional(),
+  ...typeInput,
   po_box: shortText.optional(),
   extended: shortText.optional(),
   street: shortText.optional(),

@@ -60,6 +60,17 @@ const COLLECTION_PROPS: readonly PropName[] = [
   'D:current-user-privilege-set',
 ];
 
+/** What a web root that is not a DAV endpoint answers a PROPFIND with. */
+const NOT_HERE: ReadonlySet<number> = new Set([400, 403, 404, 405, 410, 501]);
+
+/** `fetch` reports these as a `TypeError`, a timeout as a `TimeoutError`. */
+function isNetworkFailure(error: unknown): boolean {
+  return (
+    error instanceof TypeError ||
+    (error instanceof Error && error.name === 'TimeoutError')
+  );
+}
+
 /** How long an address book list is reused before it is fetched again. */
 const BOOK_TTL_MS = 300_000;
 
@@ -123,7 +134,14 @@ export class Discovery {
    * clears its slot in a `finally`; this one only ever cleared it by succeeding.
    */
   async principal(): Promise<Principal> {
-    this.principalPromise ??= this.discoverPrincipal().catch(
+    this.principalPromise ??= this.discoverPrincipal().then(
+      (principal) => {
+        // The fallback is a guess and is walked again, for the same reason.
+        if (principal.url === undefined && !principal.singleBook) {
+          this.principalPromise = undefined;
+        }
+        return principal;
+      },
       (error: unknown) => {
         this.principalPromise = undefined;
         throw error;
@@ -169,8 +187,9 @@ export class Discovery {
    * endpoint it was one redirect away from, and an error message about XML.
    * Baikal found that on its first day in the suite.
    *
-   * Only the parse and the status are softened. A network failure, a refused
-   * connection or a 401 still throws, because those are not "the endpoint is
+   * Only an answer that says "not here" is softened: a document that is not
+   * DAV, a refused redirect, or a status in {@link NOT_HERE}. A network failure,
+   * a 401 or a 503 still throws, because those are not "the endpoint is
    * somewhere else" — they are the answer.
    */
   private async probe(
@@ -179,7 +198,13 @@ export class Discovery {
     try {
       return await this.api.propfind(url, 0, HOME_PROPS);
     } catch (error) {
-      if (error instanceof CardDavApiError) throw error;
+      if (
+        error instanceof CardDavApiError
+          ? !NOT_HERE.has(error.status)
+          : isNetworkFailure(error)
+      ) {
+        throw error;
+      }
       return [];
     }
   }

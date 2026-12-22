@@ -14,6 +14,7 @@ import {
   parseDavError,
   parseMultiStatus,
   propfindBody,
+  textOf,
   type DavResponse,
   type PropName,
 } from './dav-xml.js';
@@ -32,19 +33,11 @@ const REQUEST_TIMEOUT_MS = 30_000;
  */
 const MAX_MULTISTATUS_BYTES = 16 * 1024 * 1024;
 
-/** Ceiling on a single vCard on the **read** path. */
-const MAX_RESOURCE_BYTES = 1 * 1024 * 1024;
-
 /**
- * Ceiling on a single vCard on the **write** path.
- *
- * Deliberately larger than the read ceiling, and the difference matters. A write
- * is a read-modify-write over the whole card, so a card this server cannot read
- * in full is one it must not write at all — a PUT built from a truncated read
- * would silently destroy an inline `PHOTO`. Above this the write tools refuse
- * instead of truncating.
+ * Ceiling on a single vCard, refused rather than truncated above it: a PUT built
+ * from a truncated read would silently destroy an inline `PHOTO`.
  */
-const MAX_ROUNDTRIP_BYTES = 8 * 1024 * 1024;
+const MAX_RESOURCE_BYTES = 8 * 1024 * 1024;
 
 /**
  * Ceiling on a body that is only ever a status line or an error document —
@@ -455,17 +448,13 @@ export class CardDavApi {
     return parseMultiStatus(text, `CardDAV ${method} ${redactPath(url)}`);
   }
 
-  /** `GET` a vCard. `forWrite` raises the ceiling — see the constant. */
-  async get(url: string, forWrite = false): Promise<Resource> {
+  /** `GET` a vCard. */
+  async get(url: string): Promise<Resource> {
     const { ok, status, headers, response } = await this.send('GET', url, {
       accept: 'text/vcard, text/x-vcard;q=0.5',
     });
     if (!ok) throw await this.failed(status, response, 'GET', url);
-    const bytes = await readBoundedBody(
-      response,
-      url,
-      forWrite ? MAX_ROUNDTRIP_BYTES : MAX_RESOURCE_BYTES
-    );
+    const bytes = await readBoundedBody(response, url, MAX_RESOURCE_BYTES);
     return {
       vcf: bytes.toString('utf8'),
       etag: normaliseEtag(headers.get('etag')),
@@ -631,9 +620,9 @@ export class CardDavApi {
  */
 function parseSyncToken(xml: string): string | undefined {
   const match = /<(?:[a-z0-9]+:)?sync-token>([^<]*)<\//i.exec(xml);
-  const value = match?.[1]?.trim();
-  if (value === undefined || value === '') return undefined;
-  return isOpaqueToken(value) ? value : undefined;
+  // Entity-decoded: `&amp;` echoed back would be escaped a second time.
+  const value = textOf(match?.[1]);
+  return value !== undefined && isOpaqueToken(value) ? value : undefined;
 }
 
 /** The longest sync token this server will carry. Real ones are URLs. */

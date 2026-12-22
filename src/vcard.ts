@@ -2,8 +2,9 @@ import { randomUUID } from 'node:crypto';
 
 import ICAL from 'ical.js';
 
-import { quoted } from './analyze.js';
+import { quoted, sanitizeShortText } from './analyze.js';
 import { ToolInputError, VCardError } from './errors.js';
+import { redactUrlCredentials } from './redact.js';
 
 /**
  * The vCard layer — the only file in this server that imports `ical.js`.
@@ -154,7 +155,10 @@ export function newVCard(uid: string, version: VCardVersion): ICAL.Component {
 export function touch(card: ICAL.Component): void {
   const now = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
   const value = versionOf(card) === '4.0' ? now.replace(/[-:]/g, '') : now;
-  card.updatePropertyWithValue('rev', value);
+  // Not an update in place: on a 4.0 card ical.js then hands back a value that
+  // throws when read, so the write went through and was reported as an error.
+  card.removeAllProperties('rev');
+  card.addPropertyWithValue('rev', value);
 }
 
 /** A fresh UID, and the resource name derived from it. */
@@ -317,18 +321,22 @@ export function readStructured(
 ): string[] {
   const prop = card.getFirstProperty(name);
   if (prop === null || prop === undefined) return [];
-  const raw = propertyValue(prop);
-  const parts = Array.isArray(raw) ? raw : [raw];
-  const out: string[] = [];
-  for (let index = 0; index < (length ?? parts.length); index += 1) {
-    const part = parts[index];
-    out.push(
+  const parts = componentsOf(prop);
+  return Array.from(
+    { length: length ?? parts.length },
+    (_, index) => parts[index] ?? ''
+  );
+}
+
+/** One structured property's components, each as a string. */
+export function componentsOf(prop: ICAL.Property): string[] {
+  return [propertyValue(prop)]
+    .flat()
+    .map((part) =>
       Array.isArray(part)
         ? part.map((entry) => String(entry)).join(', ')
         : String(part ?? '')
     );
-  }
-  return out;
 }
 
 /**
@@ -405,9 +413,10 @@ function pad(value: number): string {
 /**
  * Writes `BDAY` or `ANNIVERSARY` from a structured date.
  *
- * The spelling depends on the version and on which parts are present:
- * a complete date is `1815-12-10` in 3.0 and `18151210` in 4.0, and a date
- * without a year is `--1210` in 4.0 while **3.0 has no syntax for it at all**.
+ * Always with the hyphens, which is how ical.js holds a date in memory; it
+ * drops them itself when it serialises a 4.0 card (`18151210`, `--1210`). Given
+ * the wire spelling instead, it could not read the date back from the card just
+ * written. A date without a year is 4.0 only: **3.0 has no syntax for it**.
  * RFC 2426 defines `BDAY` as a complete ISO 8601 date, so a 3.0 card given a
  * yearless birthday gets the placeholder year clients settled on for exactly
  * this case — 1604 — rather than a value the grammar rejects. It is recorded
@@ -430,16 +439,13 @@ export function formatDate(
   }
   if (year === undefined) {
     if (version === '4.0') {
-      return { value: `--${pad(month)}${pad(day)}`, substitutedYear: false };
+      return { value: `--${pad(month)}-${pad(day)}`, substitutedYear: false };
     }
     return { value: `1604-${pad(month)}-${pad(day)}`, substitutedYear: true };
   }
   const yyyy = String(year).padStart(4, '0');
   return {
-    value:
-      version === '4.0'
-        ? `${yyyy}${pad(month)}${pad(day)}`
-        : `${yyyy}-${pad(month)}-${pad(day)}`,
+    value: `${yyyy}-${pad(month)}-${pad(day)}`,
     substitutedYear: false,
   };
 }
@@ -671,35 +677,45 @@ export function writeText(
  * optional field looks like — must be assignable to the same type as one that
  * passes `{ value }`.
  */
-export interface TypedInput {
-  value: string;
+export interface TypeInput {
   type?: string | undefined;
   types?: string[] | undefined;
   preferred?: boolean | undefined;
 }
 
+export interface TypedInput extends TypeInput {
+  value: string;
+}
+
 /** Applies `type`, `types` and `preferred`; what was left out is left alone. */
 function applyTypes(
   prop: ICAL.Property,
-  entry: TypedInput,
+  entry: TypeInput,
   version: VCardVersion
 ): void {
   const named =
     entry.types ?? (entry.type === undefined ? undefined : [entry.type]);
   if (named === undefined && entry.preferred === undefined) return;
-  const preferred = entry.preferred ?? isPreferred(prop);
+  // `types` as `get_contact` reports them carry a 3.0 preference as `pref`.
+  const preferred =
+    entry.preferred ??
+    (isPreferred(prop) ||
+      named?.some((type) => type.trim().toLowerCase() === 'pref') === true);
   const types = (named ?? typesOf(prop))
     .map((type) => type.trim().toUpperCase())
     .filter((type) => type.length > 0 && type !== 'PREF');
   // 3.0 spells preference as a type, 4.0 as a parameter of its own.
   if (preferred && version === '3.0') types.push('PREF');
   prop.removeParameter('type');
-  prop.removeParameter('pref');
+  // A graded 4.0 preference (`PREF=2`) stays unless this entry sets one.
+  if (entry.preferred !== undefined) prop.removeParameter('pref');
   const [first] = types;
   if (first !== undefined) {
     prop.setParameter('type', types.length === 1 ? first : types);
   }
-  if (preferred && version === '4.0') prop.setParameter('pref', '1');
+  if (preferred && version === '4.0' && !isPreferred(prop)) {
+    prop.setParameter('pref', '1');
+  }
 }
 
 /**
@@ -714,19 +730,72 @@ export function writeTyped(
   name: string,
   entries: readonly TypedInput[] | null | undefined
 ): void {
+  replaceEach(card, name, entries, {
+    matches: (prop, entry) =>
+      sameText(String(propertyValue(prop) ?? ''), entry.value),
+    fill: (prop, entry) => {
+      prop.setValue(foldNewlines(entry.value));
+    },
+  });
+}
+
+/** An address on the way in: the seven components of `ADR`, in order. */
+export interface AddressEntry extends TypeInput {
+  parts: readonly string[];
+}
+
+/** The same for `ADR`, matched on all seven components. */
+export function writeAddresses(
+  card: ICAL.Component,
+  entries: readonly AddressEntry[] | null | undefined
+): void {
+  replaceEach(card, 'adr', entries, {
+    matches: (prop, entry) => {
+      const stored = componentsOf(prop);
+      return entry.parts.every((part, index) =>
+        sameText(stored[index] ?? '', part)
+      );
+    },
+    fill: (prop, entry) => {
+      prop.setValues([entry.parts.map((part) => foldNewlines(part))] as never);
+    },
+  });
+}
+
+/**
+ * Whether a value handed in is the stored one, as stored or as it was shown.
+ * Shown text is cleaned and has URL credentials masked, so without the second
+ * half an entry passed back unchanged would overwrite them with `***`.
+ */
+function sameText(stored: string, given: string): boolean {
+  return (
+    stored === foldNewlines(given) ||
+    sanitizeShortText(redactUrlCredentials(stored)) === given.trim()
+  );
+}
+
+function replaceEach<T extends TypeInput>(
+  card: ICAL.Component,
+  name: string,
+  entries: readonly T[] | null | undefined,
+  {
+    matches,
+    fill,
+  }: {
+    matches: (prop: ICAL.Property, entry: T) => boolean;
+    fill: (prop: ICAL.Property, entry: T) => void;
+  }
+): void {
   if (entries === undefined) return;
   const version = versionOf(card);
   const unused = [...card.getAllProperties(name)];
   card.removeAllProperties(name);
   for (const entry of entries ?? []) {
-    const value = foldNewlines(entry.value);
-    const index = unused.findIndex(
-      (prop) => String(propertyValue(prop) ?? '') === value
-    );
+    const index = unused.findIndex((prop) => matches(prop, entry));
     let prop = index < 0 ? undefined : unused.splice(index, 1)[0];
     if (prop === undefined) {
       prop = new ICAL.Property(name, card);
-      prop.setValue(value);
+      fill(prop, entry);
     }
     applyTypes(prop, entry, version);
     card.addProperty(prop);
@@ -743,43 +812,44 @@ function removeOrphanedLabel(
   const inGroup = card
     .getAllProperties()
     .filter((prop) => prop.getParameter('group') === group);
-  if (inGroup.every((prop) => prop.name === 'x-ablabel')) {
+  // Apple's label and address-format markers describe a property, nothing else.
+  if (inGroup.every((prop) => /^x-ab(label|adr)$/i.test(prop.name))) {
     for (const label of inGroup) card.removeProperty(label);
   }
 }
 
 /**
- * Replaces a structured property with the given components.
+ * Changes the named components of `N` or `ORG`; an undefined one stays.
  *
- * ical.js draws a distinction here that is invisible from the outside and
- * throws when it is got wrong. `N` and `ADR` are declared
- * `structuredValue: ';'` **and** `multiValue: ','`, so each component may
- * itself be a list and the value has to be nested one level. `ORG` is declared
- * structured only, and handing it the nested form fails with
- * `org: does not not support mulitValue` — the library's own typo, and the
- * only warning anyone gets.
+ * On the stored property, so its parameters survive, and so does a component
+ * that is itself a list: `N:Meier;Laura;Anna,Maria` read as text and written
+ * back would escape the comma. `SORT-AS` goes, as it spells the old value.
+ *
+ * `N` is declared structured *and* multi-value in ical.js, so its value is
+ * nested one level. `ORG` is structured only and throws on the nested form.
  */
-export function writeStructured(
+export function writeComponents(
   card: ICAL.Component,
-  name: string,
-  parts: readonly string[] | null | undefined,
-  options: { type?: string; nested?: boolean } = {}
+  name: 'n' | 'org',
+  changes: readonly (string | null | undefined)[]
 ): void {
-  if (parts === undefined) return;
-  card.removeAllProperties(name);
-  if (parts === null) return;
-  const prop = new ICAL.Property(name, card);
-  if (options.type !== undefined && options.type.trim().length > 0) {
-    prop.setParameter('type', options.type.trim().toUpperCase());
+  if (changes.every((change) => change === undefined)) return;
+  const existing = card.getFirstProperty(name);
+  const parts: unknown[] =
+    existing === null ? [] : [propertyValue(existing)].flat();
+  for (const [index, change] of changes.entries()) {
+    parts[index] =
+      change === undefined ? (parts[index] ?? '') : foldNewlines(change ?? '');
   }
-  const folded = parts.map((part) => foldNewlines(part));
-  if (options.nested === false) {
-    // A structured-only property holds one value that happens to be an array,
-    // so it is `setValue`. `setValues` is the multi-value setter and refuses
-    // outright here — which is the failure the docblock above describes.
-    prop.setValue(folded as never);
+  card.removeAllProperties(name);
+  if (parts.every((part) => String(part) === '')) return;
+  const prop = existing ?? new ICAL.Property(name, card);
+  prop.removeParameter('sort-as');
+  if (name === 'n') {
+    prop.setValues([parts] as never);
   } else {
-    prop.setValues([folded] as never);
+    while (parts.at(-1) === '') parts.pop();
+    prop.setValue(parts as never);
   }
   card.addProperty(prop);
 }
@@ -861,11 +931,25 @@ export function membersOf(card: ICAL.Component): string[] {
   return readList(card, model === 'apple' ? APPLE_MEMBER : 'member');
 }
 
-/** Strips the `urn:uuid:` prefix, leaving anything else as it is. */
+/**
+ * The UID a member reference names, or undefined for one that is not a card.
+ *
+ * Also applied to a card's own `UID`, which vCard 4.0 clients write as
+ * `urn:uuid:…` themselves. Some clients store a member as the bare UID.
+ */
 export function memberUid(reference: string): string | undefined {
-  const match = /^urn:uuid:(.+)$/i.exec(reference.trim());
-  return match?.[1];
+  const text = reference.trim();
+  const match = /^urn:uuid:(.+)$/i.exec(text);
+  if (match !== null) return match[1];
+  return HAS_SCHEME.test(text) ? undefined : text;
 }
+
+/** The reference a group stores for a UID. */
+export function memberReference(uid: string): string {
+  return `urn:uuid:${uid}`;
+}
+
+const HAS_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 
 /** Marks a card as a group in the given convention. */
 export function markAsGroup(card: ICAL.Component, model: GroupModel): void {
@@ -888,16 +972,16 @@ export function markAsGroup(card: ICAL.Component, model: GroupModel): void {
 export function setMembers(
   card: ICAL.Component,
   model: GroupModel,
-  uids: readonly string[]
+  members: readonly string[]
 ): void {
   card.removeAllProperties('member');
   card.removeAllProperties(APPLE_MEMBER);
   const name = model === 'apple' ? APPLE_MEMBER : 'member';
-  for (const uid of uids) {
-    const reference = /^[a-z][a-z0-9+.-]*:/i.test(uid)
-      ? uid
-      : `urn:uuid:${uid}`;
-    card.addPropertyWithValue(name, reference);
+  for (const member of members) {
+    card.addPropertyWithValue(
+      name,
+      HAS_SCHEME.test(member) ? member : memberReference(member)
+    );
   }
 }
 

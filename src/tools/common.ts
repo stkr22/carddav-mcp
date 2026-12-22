@@ -6,6 +6,7 @@ import { parseEntityId, type EntityId } from '../entity-id.js';
 import { ToolInputError } from '../errors.js';
 import { loadCard } from '../entries.js';
 import type { ICAL } from '../vcard.js';
+import { assertGuarded, assertWritable } from '../write.js';
 
 /**
  * What every tool module is handed.
@@ -25,7 +26,6 @@ export interface LoadedCard {
   entity: EntityId;
   book: AddressBookEntry;
   card: ICAL.Component;
-  vcf: string;
   etag: string | undefined;
 }
 
@@ -36,8 +36,9 @@ export interface LoadedCard {
  * is a required argument there: there is no path from an id to a URL that skips
  * the fence.
  *
- * `forWrite` raises the read ceiling and marks intent. A write always comes
- * through here, and this always fetches the whole card — which is what keeps a
+ * `forWrite` refuses a card that could not be written back — a read-only book,
+ * no usable ETag — before anybody is asked, and before `move_contact` has made
+ * a copy whose original it cannot remove. A write always comes through here, and this always fetches the whole card — which is what keeps a
  * partially-retrieved listing entry from ever reaching a PUT. See
  * `SUMMARY_PROPS` in `dav-xml.ts`.
  */
@@ -55,13 +56,10 @@ export async function loadById(
         'list_address_books.'
     );
   }
-  const { card, vcf, etag } = await loadCard(
-    context.api,
-    book,
-    entity.resourceName,
-    forWrite
-  );
-  return { entity, book, card, vcf, etag };
+  if (forWrite) assertWritable(book);
+  const { card, etag } = await loadCard(context.api, book, entity.resourceName);
+  if (forWrite) assertGuarded(etag);
+  return { entity, book, card, etag };
 }
 
 /**

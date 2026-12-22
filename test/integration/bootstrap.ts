@@ -106,18 +106,29 @@ async function emptyCollection(collection: string): Promise<void> {
   }
 }
 
+/** The Radicale service of the dev container, which is not on loopback there. */
+const DEVCONTAINER_HOST = 'radicale';
+
 /**
  * Brings the Radicale sandbox to a usable state.
+ *
+ * `CARDDAV_TEST_URL` names the backend in the dev container. Only the exact
+ * host of its compose service is accepted besides loopback.
  *
  * `assertLoopback` throws rather than skipping. A skipped test reads as
  * "nothing to do here" at precisely the moment the reason is "this was pointed
  * at something real", and this suite calls every delete the server has.
  */
 export async function bootstrapRadicale(
-  url = 'http://127.0.0.1:5232'
+  url = process.env.CARDDAV_TEST_URL ?? 'http://127.0.0.1:5232'
 ): Promise<Sandbox> {
-  assertLoopback(url);
-  await waitForHttp(url, { timeoutSeconds: 120 });
+  const devcontainer =
+    URL.canParse(url) && new URL(url).hostname === DEVCONTAINER_HOST;
+  if (!devcontainer) {
+    assertLoopback(url);
+    // Loopback only as well; in the dev container Radicale is already up.
+    await waitForHttp(url, { timeoutSeconds: 120 });
+  }
 
   const home = `${url}/${USER}/`;
   const paths: Record<string, string> = {};
@@ -156,6 +167,7 @@ export async function bootstrapRadicale(
       // write tools, so a stray value in the ambient environment must not be
       // what decides whether they are registered.
       CARDDAV_READ_ONLY: 'false',
+      ...(devcontainer ? { CARDDAV_ALLOW_PLAINTEXT: 'true' } : {}),
     },
   };
 }

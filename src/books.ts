@@ -373,18 +373,4 @@ export class AddressBookRegistry implements AddressBookLookup {
     const wanted = normalisePath(path);
     return this.permitted.find((book) => book.path === wanted);
   }
-
-  /**
-   * Whether a collection accepts a vCard version.
-   *
-   * An empty `supportedTypes` means the server declared nothing, which RFC 6352
-   * §6.2.2 reads as `text/vcard; version=3.0` — not as "nothing is accepted".
-   * Both backends in the integration suite do declare the property (Radicale
-   * 3.8 says 3.0, sabre/dav says 3.0 and 4.0), so this branch covers the
-   * servers that do not rather than either of them.
-   */
-  accepts(book: AddressBookEntry, version: string): boolean {
-    if (book.supportedTypes.length === 0) return version === '3.0';
-    return book.supportedTypes.some((type) => type.version === version);
-  }
 }

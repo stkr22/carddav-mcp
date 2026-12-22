@@ -16,6 +16,7 @@ import {
   byName,
   getCards,
   listCards,
+  listNames,
   resourceNameOf,
   searchCards,
   shapeEach,
@@ -71,17 +72,11 @@ import {
  * as base64. A contact photograph past this size is a scan of something rather
  * than a portrait.
  *
- * "Below" has to be read in the right units, and the first value here was not.
- * At 2 MiB this branch was unreachable: the photo is inline base64 inside a
- * card, the card is read under `MAX_RESOURCE_BYTES` (1 MiB), and base64 costs a
- * third on top — so the read refused first and the friendly message below could
- * never fire. Half a mebibyte of image is roughly 683 kB of base64, which
- * leaves room for the rest of the card under that ceiling and makes the refusal
- * this tool documents an outcome that actually happens.
+ * Base64 costs a third on top, so this is roughly 683 kB of context.
  */
 const MAX_PHOTO_BYTES = 512 * 1024;
 
-/** Cards per multiget in an export by id. */
+/** Cards per multiget in an export. */
 const EXPORT_BATCH = 10;
 
 function unreadableNote(unreadable: number): string {
@@ -98,8 +93,7 @@ function unreadableNote(unreadable: number): string {
  * sister server draws between a listing and a detail view, and here it is worth
  * more: a listing retrieves only `SUMMARY_PROPS`, so a hundred contacts cost a
  * few kilobytes instead of the several megabytes their inline photos would
- * come to. The entries a listing returns are marked `partial` for the same
- * reason, and `write.ts` never accepts one.
+ * come to. `write.ts` never accepts one of those entries.
  */
 export function registerContactTools(
   server: McpServer,
@@ -253,7 +247,8 @@ export function registerContactTools(
         'email or phone number. `where` is exact conditions on named vCard ' +
         'properties (BDAY, URL, TITLE, NOTE …): all of `all`, one of `any`, ' +
         'none of `none`, each {field, op, value} with op contains, equals, ' +
-        'starts_with, ends_with, exists or missing. Dates match as digits, so ' +
+        'starts_with, ends_with, or (without a value) exists or missing. Text ' +
+        'ignores case. Dates match as digits, so ' +
         '{field:"BDAY", op:"contains", value:"0415"} finds 15 April however ' +
         'it is stored — for "who has a birthday soon" use upcoming_dates. ' +
         'Phone numbers match by digits, whatever the spacing or prefix. ' +
@@ -509,73 +504,64 @@ export function registerContactTools(
           MAX_MAX_ENTRIES
         );
         const { registry } = await resolveBooks(context);
-        const exported: { id: string; vcard: string }[] = [];
-
         const offset = args.offset ?? 0;
-        let total: number;
-
-        if (args.ids !== undefined) {
-          total = args.ids.length;
-          // Every id is checked before any request, so a bad one costs none.
-          const wanted = args.ids
-            .slice(offset, offset + limit)
-            .map((id) => ({ id, ...parseEntityId(id, registry) }));
-          // In batches, and no further than the answer can grow: a hundred
-          // cards with photos do not fit one multistatus.
-          let bytes = 0;
-          for (
-            let start = 0;
-            start < wanted.length && bytes <= MAX_RESULT_BYTES;
-            start += EXPORT_BATCH
-          ) {
-            const batch = wanted.slice(start, start + EXPORT_BATCH);
-            const cards = new Map<string, string>();
-            for (const path of new Set(batch.map((entry) => entry.bookPath))) {
-              const documents = await getCards(
-                context.api,
-                registry.resolve(path),
-                batch
-                  .filter((entry) => entry.bookPath === path)
-                  .map((entry) => entry.resourceName)
+        const book =
+          args.address_book === undefined
+            ? undefined
+            : registry.resolve(args.address_book);
+        // Only the names of a whole book, sorted so that pages do not depend on
+        // server order: its cards with their photos may not fit one answer.
+        const ids =
+          book === undefined
+            ? (args.ids ?? [])
+            : (await listNames(context.api, book)).map((name) =>
+                buildEntityId(book.path, name)
               );
-              for (const document of documents) {
-                cards.set(`${path}${document.resourceName}`, document.vcf);
-              }
-            }
-            for (const entry of batch) {
-              const vcard = cards.get(`${entry.bookPath}${entry.resourceName}`);
-              if (vcard === undefined) {
-                throw new ToolInputError(
-                  `carddav-mcp: there is no card for id ${entry.id}. It may ` +
-                    'have been deleted or moved; list the address book again.'
-                );
-              }
-              bytes += Buffer.byteLength(vcard, 'utf8');
-              exported.push({ id: entry.id, vcard });
+        // Every id is checked before any card is asked for.
+        const wanted = ids
+          .slice(offset, offset + limit)
+          .map((id) => ({ id, ...parseEntityId(id, registry) }));
+
+        // Whole cards, not the summary projection: an export that dropped what
+        // this server does not model would be a backup that silently loses
+        // data. In batches, and no further than the answer can grow.
+        const exported: { id: string; vcard: string }[] = [];
+        let bytes = 0;
+        for (
+          let start = 0;
+          start < wanted.length && bytes <= MAX_RESULT_BYTES;
+          start += EXPORT_BATCH
+        ) {
+          const batch = wanted.slice(start, start + EXPORT_BATCH);
+          const cards = new Map<string, string>();
+          for (const path of new Set(batch.map((entry) => entry.bookPath))) {
+            const documents = await getCards(
+              context.api,
+              registry.resolve(path),
+              batch
+                .filter((entry) => entry.bookPath === path)
+                .map((entry) => entry.resourceName)
+            );
+            for (const document of documents) {
+              cards.set(`${path}${document.resourceName}`, document.vcf);
             }
           }
-        } else {
-          const book = registry.resolve(args.address_book as string);
-          // The whole card, not the summary projection: an export that dropped
-          // the properties this server does not model would be a backup that
-          // silently loses data, which is the one thing an export must not be.
-          const documents = await listCards(context.api, [book]);
-          // By resource name, so that pages do not depend on server order.
-          documents.sort((left, right) =>
-            left.resourceName.localeCompare(right.resourceName)
-          );
-          total = documents.length;
-          for (const document of documents.slice(offset, offset + limit)) {
-            exported.push({
-              id: buildEntityId(book.path, document.resourceName),
-              vcard: document.vcf,
-            });
+          for (const { id, bookPath, resourceName } of batch) {
+            const vcard = cards.get(`${bookPath}${resourceName}`);
+            if (vcard === undefined) {
+              throw new ToolInputError(
+                `carddav-mcp: there is no card for id ${id}. It may have been ` +
+                  'deleted or moved; list the address book again.'
+              );
+            }
+            bytes += Buffer.byteLength(vcard, 'utf8');
+            exported.push({ id, vcard });
           }
         }
 
         return pagedResult(
           { vcards: exported },
-          { key: 'vcards', offset, total },
+          { key: 'vcards', offset, total: ids.length },
           (value) => {
             const shown = value.vcards as typeof exported;
             // The injection scan runs over the raw text, which is where the
@@ -601,8 +587,8 @@ export function registerContactTools(
       title: 'What changed in an address book',
       description:
         'Cards created, changed or deleted since a sync token, using RFC ' +
-        '6578. Call it once without a token to get the current token, then ' +
-        'again later with it. Not every server implements this — ' +
+        '6578. list_address_books reports the current sync_token: keep it, ' +
+        'and pass it here later. Not every server implements this — ' +
         'get_server_info reports whether this one does.',
       inputSchema: z.object({
         address_book: addressBookRef,
@@ -616,9 +602,10 @@ export function registerContactTools(
           .optional()
           .describe(
             'The token from a previous call. Left out, this returns the ' +
-              'current token and every card, which is the initial sync.'
+              'current token and lists every card, which is the initial sync.'
           ),
         limit: limitParam,
+        offset: offsetParam,
       }),
       annotations: READ_ONLY,
       // This server's own words: a list of ids and statuses, with no card
@@ -657,15 +644,23 @@ export function registerContactTools(
 
         const changed: { id: string; etag?: string }[] = [];
         const removed: string[] = [];
+        let cutShort = false;
         for (const response of responses) {
           const name = resourceNameOf(response.href, context.api, book);
-          if (name === '') continue;
+          if (name === '') {
+            // RFC 6578 §3.6: a 507 for the collection itself says there is
+            // more, to be asked for with the token of this answer.
+            cutShort ||= /\b507\b/.test(response.status ?? '');
+            continue;
+          }
           const id = buildEntityId(book.path, name);
           // A 404 status on a response inside a sync report is how RFC 6578
           // reports a removal — the resource is named so a client can forget
           // it, not because the request failed.
           if (/\b404\b/.test(String(response.status ?? ''))) {
-            removed.push(id);
+            // Nothing to forget on a first call, though Radicale lists every
+            // card it remembers deleting.
+            if (args.sync_token !== undefined) removed.push(id);
             continue;
           }
           // Through `textOf` like every other property this server reads out
@@ -692,33 +687,47 @@ export function registerContactTools(
         // token") returns one entry per card in the collection. On a company
         // address book that is the whole book, and RFC 6578 puts no ceiling on
         // it: measured at 20 000 entries the answer was 2.97 MB.
+        //
+        // Sorted, so that an offset means the same in the next call.
+        changed.sort((left, right) => left.id.localeCompare(right.id));
+        removed.sort((left, right) => left.localeCompare(right));
         const total = changed.length + removed.length;
         const limit = boundedLimit(
           args.limit,
           context.config.maxEntries,
           MAX_MAX_ENTRIES
         );
-        const changedShown = applyLimit(changed, limit);
-        const removedShown = applyLimit(
+        const offset = args.offset ?? 0;
+        const { shown: changedShown } = applyLimit(changed, limit, offset);
+        const { shown: removedShown, dropped } = applyLimit(
           removed,
-          Math.max(0, limit - changedShown.shown.length)
+          limit - changedShown.length,
+          Math.max(0, offset - changed.length)
         );
-        const dropped = changedShown.dropped + removedShown.dropped;
+        const count = changedShown.length + removedShown.length;
+        const left = dropped + Math.max(0, changed.length - offset - limit);
 
         const collected: string[] = [];
         if (args.sync_token === undefined) {
           collected.push(
             'No token was passed, so this is an initial synchronisation: ' +
-              'every card in the book is reported as changed. Keep the ' +
-              'sync_token and pass it next time.'
+              'every card in the book is reported as changed. Its sync_token is ' +
+              'all a later call needs.'
           );
         }
-        if (dropped > 0) {
+        if (left > 0) {
           collected.push(
-            `${dropped} more entr${dropped === 1 ? 'y' : 'ies'} changed than ` +
-              `the limit of ${limit}. Raise limit to see them — do **not** ` +
-              'keep the sync_token from this call as if it were complete, ' +
-              'because the entries left out here will not be reported again.'
+            `${left} more entr${left === 1 ? 'y' : 'ies'} changed. Pass ` +
+              `offset=${offset + count} and otherwise the same arguments for ` +
+              'the next page. Continue from the sync_token of the first page, ' +
+              'and only once every page is read: entries left out here will ' +
+              'not be reported again.'
+          );
+        }
+        if (cutShort) {
+          collected.push(
+            'The server cut its own answer short. Once every page is read, ' +
+              'call again with the sync_token of the first page for the rest.'
           );
         }
         if (syncToken === undefined) {
@@ -734,9 +743,9 @@ export function registerContactTools(
             // Own words, no marker: the path is the server's string.
             address_book: sanitizeShortText(book.path),
             ...(syncToken === undefined ? {} : { sync_token: syncToken }),
-            changed: changedShown.shown,
-            removed: removedShown.shown,
-            count: changedShown.shown.length + removedShown.shown.length,
+            changed: changedShown,
+            removed: removedShown,
+            count,
             total,
             ...(collected.length > 0 ? { notes: collected } : {}),
           },

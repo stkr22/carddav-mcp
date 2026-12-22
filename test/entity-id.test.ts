@@ -202,23 +202,6 @@ describe('AddressBookRegistry', () => {
       { entry: 'work', paths: ['/a/work/', '/b/work/'] },
     ]);
   });
-
-  it('accepts 3.0 when the server declared nothing', () => {
-    // RFC 6352 §6.2.2: an absent supported-address-data means text/vcard 3.0,
-    // not "nothing is accepted". Radicale advertises none at all.
-    const silent = book('work');
-    expect(open.accepts(silent, '3.0')).toBe(true);
-    expect(open.accepts(silent, '4.0')).toBe(false);
-  });
-
-  it('honours a declared version set', () => {
-    const modern = {
-      ...book('work'),
-      supportedTypes: [{ contentType: 'text/vcard', version: '4.0' }],
-    };
-    expect(open.accepts(modern, '4.0')).toBe(true);
-    expect(open.accepts(modern, '3.0')).toBe(false);
-  });
 });
 
 describe('AddressBookRegistry — an entry written as a full URL', () => {

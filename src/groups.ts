@@ -1,12 +1,13 @@
 import type { CardDavApi } from './api.js';
 import type { AddressBookEntry } from './books.js';
-import { GROUP_PROPS, SUMMARY_PROPS } from './dav-xml.js';
+import { GROUP_PROPS } from './dav-xml.js';
 import { buildEntityId } from './entity-id.js';
 import { ToolInputError } from './errors.js';
 import { listCards, type ResourceDocument } from './entries.js';
 import {
   groupModelOf,
   isGroup,
+  memberUid,
   parseVCard,
   readText,
   type GroupModel,
@@ -75,8 +76,8 @@ export interface MemberTarget {
 /**
  * A UID index for one address book, for resolving group membership.
  *
- * Built with `SUMMARY_PROPS`, so this is one extra REPORT per book and not a
- * fetch of every card. `list_groups` deliberately does not build one — it
+ * Retrieves the UID and the name only, so this is one extra REPORT per book and
+ * not a fetch of every card. `list_groups` deliberately does not build one — it
  * reports `member_count` and nothing else, and `get_group` is where a caller
  * has said they want the names.
  */
@@ -86,7 +87,11 @@ export async function memberIndex(
 ): Promise<{ index: Map<string, MemberTarget>; duplicates: number }> {
   const index = new Map<string, MemberTarget>();
   let duplicates = 0;
-  for (const document of await listCards(api, [book], SUMMARY_PROPS)) {
+  for (const document of await listCards(
+    api,
+    [book],
+    ['VERSION', 'UID', 'FN']
+  )) {
     let uid: string | undefined;
     let name: string | undefined;
     try {
@@ -97,6 +102,7 @@ export async function memberIndex(
       continue;
     }
     if (uid === undefined) continue;
+    uid = memberUid(uid) ?? uid;
     // First card wins, and the collision is counted rather than resolved by
     // document order. A UID is the card's identity in every group that names
     // it, and a second card carrying the same one — `create_contact` keeps the

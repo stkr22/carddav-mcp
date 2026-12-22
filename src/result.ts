@@ -43,10 +43,6 @@ function emittedBytes(value: unknown): number {
   return Buffer.byteLength(JSON.stringify(value), 'utf8');
 }
 
-export function textResult(text: string): CallToolResult {
-  return { content: [{ type: 'text', text }] };
-}
-
 export function errorResult(text: string): CallToolResult {
   return { content: [{ type: 'text', text }], isError: true };
 }
@@ -283,7 +279,17 @@ export function pagedResult(
       ...(notes.length > 0 ? { notes } : {}),
     };
     const size = emittedBytes({ untrusted: true, source: 'carddav', ...value });
-    if (size <= MAX_RESULT_BYTES || shown <= 1) return emit(value);
+    if (size <= MAX_RESULT_BYTES || shown === 0) return emit(value);
+    if (shown === 1) {
+      // Named, or one card with a large photo ends the paging for good.
+      const { id } = items[0] as { id?: string };
+      throw new ResultTooLargeError(
+        `carddav-mcp: the entry at offset ${page.offset}` +
+          `${id === undefined ? '' : ` (${id})`} alone exceeds ` +
+          `${MAX_RESULT_BYTES} bytes, usually because of an inline photo. Pass ` +
+          `offset=${page.offset + 1} to continue after it.`
+      );
+    }
     shown = Math.floor(shown / 2);
   }
 }

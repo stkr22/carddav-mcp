@@ -140,7 +140,9 @@ describe('create_contact', () => {
       })
     );
     const [name] = fake.names('private');
-    expect(fake.stored('private', name!)).toContain('BDAY;VALUE=date:16040415');
+    expect(fake.stored('private', name!)).toContain(
+      'BDAY;VALUE=date;X-APPLE-OMIT-YEAR=1604:16040415'
+    );
     expect(JSON.stringify(data.notes)).toContain('not a claim about the year');
   });
 

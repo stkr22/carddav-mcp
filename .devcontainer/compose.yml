@@ -15,12 +15,6 @@ services:
     volumes:
       - ..:/workspaces/carddav-mcp:cached
 
-  # Radicale for `npm run test:integration`, sharing the dev container's network
-  # namespace on purpose: the suite insists on a loopback backend
-  # (`assertLoopback`) and addresses it as http://127.0.0.1:5232, which a
-  # separate compose network would not give it. State is in memory, so every
-  # start is empty.
-  #
   # Baikal is not here: its bootstrap seeds the account with
   # `docker compose exec`, which a dev container has no way to run. Run that
   # suite from the host with test/integration/compose.yml.

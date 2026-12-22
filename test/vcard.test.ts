@@ -25,7 +25,7 @@ import {
   touch,
   typesOf,
   versionOf,
-  writeStructured,
+  writeComponents,
   writeText,
   writeTyped,
 } from '../src/vcard.js';
@@ -181,9 +181,9 @@ describe('structured values', () => {
     expect(readStructured(parsed, 'adr', 7)[2]).toBe('Street 1, Street 2');
   });
 
-  it('round-trips through writeStructured', () => {
+  it('round-trips through writeComponents', () => {
     const built = newVCard('u1', '3.0');
-    writeStructured(built, 'n', ['Hopper', 'Grace', '', '', '']);
+    writeComponents(built, 'n', ['Hopper', 'Grace', '', '', '']);
     const reparsed = parseVCard(serializeVCard(built), 'a card');
     expect(readStructured(reparsed, 'n', 5).slice(0, 2)).toEqual([
       'Hopper',
@@ -240,14 +240,14 @@ describe('dates', () => {
       substitutedYear: false,
     });
     expect(formatDate({ year: 1815, month: 12, day: 10 }, '4.0')).toEqual({
-      value: '18151210',
+      value: '1815-12-10',
       substitutedYear: false,
     });
   });
 
   it('writes a yearless date natively in 4.0 and with the placeholder in 3.0', () => {
     expect(formatDate({ month: 4, day: 15 }, '4.0')).toEqual({
-      value: '--0415',
+      value: '--04-15',
       substitutedYear: false,
     });
     // RFC 2426 has no syntax for a date without a year, so 3.0 gets the

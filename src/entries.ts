@@ -2,6 +2,7 @@ import { CardDavApiError, type CardDavApi } from './api.js';
 import { resourceUrl, type AddressBookEntry } from './books.js';
 import {
   addressbookMultigetBody,
+  addressbookNamesBody,
   addressbookQueryBody,
   addressbookSearchBody,
   textOf,
@@ -78,6 +79,18 @@ export function resourceNameOf(
   return path.slice(parent.length);
 }
 
+/** The resource name of every card in a book, without fetching a card. */
+export async function listNames(
+  api: CardDavApi,
+  book: AddressBookEntry
+): Promise<string[]> {
+  const responses = await api.report(book.url, 1, addressbookNamesBody());
+  return responses
+    .map((response) => resourceNameOf(response.href, api, book))
+    .filter((name) => name !== '')
+    .toSorted();
+}
+
 /** Runs a REPORT against one address book and collects the cards. */
 async function queryBook(
   api: CardDavApi,
@@ -147,13 +160,18 @@ export async function getCards(
   return queryBook(api, book, addressbookMultigetBody(hrefs));
 }
 
-/** Listing order, shared so that a page boundary means the same everywhere. */
+/**
+ * Listing order, shared so that a page boundary means the same everywhere. The
+ * id decides between equal names, since server order may differ between calls.
+ */
 export function byName(
   left: Record<string, unknown>,
   right: Record<string, unknown>
 ): number {
-  return String(left.formatted_name ?? left.name ?? '').localeCompare(
-    String(right.formatted_name ?? right.name ?? '')
+  return (
+    String(left.formatted_name ?? left.name ?? '').localeCompare(
+      String(right.formatted_name ?? right.name ?? '')
+    ) || String(left.id).localeCompare(String(right.id))
   );
 }
 
@@ -223,8 +241,8 @@ export interface SearchOutcome {
  * sabre/dav answer case-insensitively; where that is refused, `i;unicode-casemap`
  * — the CardDAV default — is named explicitly.
  *
- * **A server that cannot filter at all falls back to listing.** A 400 or a 501
- * on the query means this backend does not do `text-match`, which is a
+ * **A server that cannot filter at all falls back to listing.** A 400, a 501 or
+ * a `supported-filter` precondition on the query means this backend does not do `text-match`, which is a
  * legitimate if unhelpful position. Fetching the collection and filtering here
  * is slower and always correct, and the answer says which path was taken so
  * nobody has to guess why a search took four seconds. The same listing is what
@@ -295,7 +313,9 @@ export async function searchCards(
       } else if (
         plan !== undefined &&
         error instanceof CardDavApiError &&
-        (error.status === 400 || error.status === 501)
+        (error.status === 400 ||
+          error.status === 501 ||
+          error.precondition === 'supported-filter')
       ) {
         path = 'client-filter';
         documents = await queryBook(api, book, addressbookQueryBody(props));
@@ -345,22 +365,16 @@ export async function searchCards(
 /**
  * Loads one card by id.
  *
- * `forWrite` raises the byte ceiling and is what the write path passes — see
- * `MAX_ROUNDTRIP_BYTES` in `api.ts` for why the two differ. It also means the
- * caller intends to PUT the result back, which is the invariant that keeps a
- * partially-retrieved listing entry out of a write: this is the only way a
- * write ever obtains a card, and it always fetches the whole thing.
+ * This is the only way a write ever obtains a card, and it always fetches the
+ * whole thing — which keeps a partially-retrieved listing entry out of a write.
  */
 export async function loadCard(
   api: CardDavApi,
   book: AddressBookEntry,
-  resourceName: string,
-  forWrite = false
-): Promise<{ card: ICAL.Component; vcf: string; etag: string | undefined }> {
-  const url = resourceUrl(book, resourceName);
-  const resource = await api.get(url, forWrite);
-  const card = parseVCard(resource.vcf, 'the stored card');
-  return { card, vcf: resource.vcf, etag: resource.etag };
+  resourceName: string
+): Promise<{ card: ICAL.Component; etag: string | undefined }> {
+  const { vcf, etag } = await api.get(resourceUrl(book, resourceName));
+  return { card: parseVCard(vcf, 'the stored card'), etag };
 }
 
 /** Refuses a limit outside the configured bounds. */
