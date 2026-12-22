@@ -41,8 +41,8 @@ Two decisions run through all of it and are worth knowing before anything else:
 
 **A listing is not a card.** `list_contacts` asks the server for a dozen named
 properties rather than for whole cards, because a book of a few hundred contacts
-with photos is megabytes. What comes back is marked `partial`, and no write is
-ever built on one — the write path fetches the whole card itself.
+with photos is megabytes. No write is ever built
+on what comes back — the write path fetches the whole card itself.
 
 **Everything a card says is somebody else's writing.** Not only the notes: the
 name and the organisation too, because those are the fields a reader uses to

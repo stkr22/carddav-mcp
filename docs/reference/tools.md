@@ -52,7 +52,7 @@ Takes no parameters.
 
 **List contacts** — read-only, **essential**
 
-Contacts in one or more address books, as short summaries: name, organisation, title, email addresses, phone numbers, categories, birthday, anniversary, and whether a photo is present. `include` adds urls, addresses or messaging handles. Only these properties are fetched, so this stays cheap on a large address book — get_contact returns the whole card. Sorted by name; `offset` pages.
+Contacts in one or more address books, as short summaries: name, organisation, title, email addresses, phone numbers, categories, birthday and anniversary. `include` adds urls, addresses or messaging handles. Only these properties are fetched, so this stays cheap on a large address book — get_contact returns the whole card, including whether it has a photo. Sorted by name; `offset` pages. `etag`, `uid` and `version` are left to get_contact, and `address_book` is named only when more than one book was listed.
 
 The answer carries `total`, the number of contacts before `limit` and `offset`, and a note naming the `offset` of the next page when it was cut short.
 
@@ -89,9 +89,11 @@ Finds contacts. Two ways to say what you want, usable together.
              "none": [{ "field": "URL", "op": "exists" }] } }
 ```
 
-A date is compared as digits, so `{"field": "BDAY", "op": "contains", "value": "0415"}` finds 15 April whether the card says `19900415`, `1990-04-15`, `--0415` or `--04-15`. For "who has a birthday soon", use `upcoming_dates` instead.
+A date is compared as digits, so `{"field": "BDAY", "op": "contains", "value": "0415"}` finds 15 April whether the card says `19900415`, `1990-04-15`, `--0415` or `--04-15`. A match starts at the year, the month or the day, so `1204` does not find April 2012. For "who has a birthday soon", use `upcoming_dates` instead.
 
-What CardDAV can express is sent to the server — one request per address book, with `allof` or `anyof`, `is-not-defined` and the match type. What it cannot (a negation, a date comparison, an AND of ORs) is finished here, and the whole result is checked again either way, because some servers filter only partially. `matched_with` says which happened:
+A `TEL` value written like a phone number is compared digit by digit, so `01701234567` finds `+49 170 123-4567`.
+
+What CardDAV can express is sent to the server — one request per address book, with `allof` or `anyof`, `is-not-defined` and the match type. What it cannot (a negation, a date or phone number comparison, an AND of ORs) is finished here, and the whole result is checked again either way, because some servers filter only partially. `matched_with` says which happened:
 
 - `server-filter` — the server did exactly what was asked.
 - `server-prefilter` — the server narrowed the request to a superset and the rest was finished here.
@@ -154,6 +156,7 @@ This is the one tool whose two channels differ on purpose. `structuredContent` c
 | `ids` | string[] | no | Specific contacts. Leave out to export a whole book. |
 | `address_book` | string | no | Export every card in this address book. |
 | `limit` | integer | no | How many entries to return. Defaults to CARDDAV_MAX_CONTACTS, at most 500. |
+| `offset` | integer | no | Entries to skip, for the next page. A book larger than one answer is exported page by page. |
 
 ### `list_changes`
 
@@ -177,6 +180,7 @@ Groups in one or more address books, with how many members each has. The members
 | --- | --- | --- | --- |
 | `address_books` | string[] | no | Which address books to look in. Leave it out for every address book this server may see. |
 | `limit` | integer | no | How many entries to return. Defaults to CARDDAV_MAX_CONTACTS, at most 500. |
+| `offset` | integer | no | Groups to skip, for the next page. |
 
 ### `get_group`
 
@@ -226,6 +230,8 @@ Adds a card to an address book. The UID and the file name are generated here. Th
 **Change a contact** — write, destructive, **essential**
 
 Changes the fields named and leaves everything else exactly as it was — including properties this server does not model. Guarded by the card’s ETag, so a change made elsewhere in the meantime is refused rather than overwritten. A CardDAV server keeps no version history, so a person is asked first.
+
+A list (`emails`, `phones`, `urls`, `instant_messaging`) replaces the stored one. An entry whose value is already on the card keeps its types and label; `type`, `types` and `preferred` change them.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |

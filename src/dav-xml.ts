@@ -33,6 +33,7 @@ export type PropName =
   | 'D:principal-URL'
   | 'D:current-user-privilege-set'
   | 'D:sync-token'
+  | 'D:supported-report-set'
   | 'C:addressbook-home-set'
   | 'C:addressbook-description'
   | 'C:supported-address-data'
@@ -531,6 +532,20 @@ export function privileges(prop: unknown): string[] {
  * An element the server sent as empty (`<D:displayname />`) parses to an empty
  * string or an empty object depending on the shape; both mean absent here.
  */
+/** Whether a `supported-report-set` names the report. */
+export function supportsReport(prop: unknown, name: string): boolean {
+  if (prop === undefined || prop === null || typeof prop !== 'object') {
+    return false;
+  }
+  const list = [
+    (prop as Record<string, unknown>)['supported-report'],
+  ].flat() as { report?: unknown }[];
+  return list.some((entry) => {
+    const report = entry?.report;
+    return typeof report === 'object' && report !== null && name in report;
+  });
+}
+
 export function textOf(prop: unknown): string | undefined {
   if (prop === undefined || prop === null) return undefined;
   if (typeof prop === 'object') return undefined;
@@ -641,6 +656,9 @@ export const SUMMARY_PROPS: readonly VCardProp[] = [
   'VERSION',
   'KIND',
   'X-ADDRESSBOOKSERVER-KIND',
+  // For `member_count`, on a server that honours partial retrieval.
+  'MEMBER',
+  'X-ADDRESSBOOKSERVER-MEMBER',
 ];
 
 /** The properties a group listing needs: the membership, and nothing heavy. */

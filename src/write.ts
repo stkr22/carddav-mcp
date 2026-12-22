@@ -242,20 +242,19 @@ export function applyFields(
 
   // ORG, likewise.
   if (fields.organization !== undefined || fields.department !== undefined) {
-    const parts = readStructured(card, 'org', 2);
+    // Every component: units past the first are kept as they were.
+    const parts = readStructured(card, 'org');
     const at = (index: number): string => parts[index] ?? '';
     const organization =
       fields.organization === undefined ? at(0) : (fields.organization ?? '');
     const department =
       fields.department === undefined ? at(1) : (fields.department ?? '');
+    const next = [organization, department, ...parts.slice(2)];
+    while (next.length > 0 && next.at(-1) === '') next.pop();
     writeStructured(
       card,
       'org',
-      organization === '' && department === ''
-        ? null
-        : department === ''
-          ? [organization]
-          : [organization, department],
+      next.length === 0 ? null : next,
       // ORG is structured but not multi-value; see `writeStructured`.
       { nested: false }
     );

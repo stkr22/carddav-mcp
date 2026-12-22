@@ -2,10 +2,12 @@ import { assess, sanitizeShortText, sanitizeText } from './analyze.js';
 import { isOpaqueToken } from './api.js';
 import type { AddressBookEntry } from './books.js';
 import type { VCardProp } from './dav-xml.js';
+import { isKnownYear } from './dates.js';
 import { buildEntityId } from './entity-id.js';
 import { redactUrlCredentials } from './redact.js';
 import {
   groupModelOf,
+  isPreferred,
   membersOf,
   memberUid,
   photoInfo,
@@ -94,7 +96,14 @@ function cleanDate(
   date: ReturnType<typeof readDate>
 ): ReturnType<typeof readDate> {
   if (date === undefined) return undefined;
-  return { ...date, raw: sanitizeShortText(date.raw) };
+  const { year, ...rest } = date;
+  // 1604 and 0 are placeholders for "no year", and a reader would compute an
+  // age from them.
+  return {
+    ...rest,
+    ...(isKnownYear(year) ? { year } : {}),
+    raw: sanitizeShortText(date.raw),
+  };
 }
 
 /**
@@ -200,9 +209,7 @@ function shapeAddresses(card: ICAL.Component): Record<string, unknown>[] {
     const label = prop.getParameter('label');
     const entry: Record<string, unknown> = {
       types: typesOf(prop),
-      preferred:
-        typesOf(prop).includes('pref') ||
-        String(prop.getParameter('pref') ?? '') === '1',
+      preferred: isPreferred(prop),
     };
     const set = (key: string, value: string | undefined): void => {
       if (value !== undefined) entry[key] = value;
@@ -309,21 +316,22 @@ function shapeCommon(
 /**
  * A contact as a listing reports it.
  *
- * `partial` says the card behind this entry was retrieved with only the summary
- * properties. See `SUMMARY_PROPS` in `dav-xml.ts` for why that matters and what
- * keeps it from reaching a write.
+ * Without what only a write needs: `etag`, `uid` and `version` cost context on
+ * every row, and the write tools fetch the card themselves. `address_book` is
+ * kept only where more than one book was asked, since the id is opaque.
  */
 export function shapeSummary(
   card: ICAL.Component,
   book: AddressBookEntry,
   resourceName: string,
-  etag: string | undefined,
-  partial: boolean,
-  include?: readonly Include[]
+  include?: readonly Include[],
+  withBook = true
 ): Record<string, unknown> {
-  const out = shapeCommon(card, book, resourceName, etag);
+  const out = shapeCommon(card, book, resourceName, undefined);
+  delete out.uid;
+  delete out.version;
+  if (!withBook) delete out.address_book;
   addExtras(out, card, includeProps(include));
-  if (partial) out.partial = true;
   return out;
 }
 

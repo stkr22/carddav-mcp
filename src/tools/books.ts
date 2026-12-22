@@ -3,7 +3,11 @@ import type { McpServer } from '@modelcontextprotocol/server';
 
 import { sanitizeShortText } from '../analyze.js';
 import { describeAllowlistEntry, MAX_ADDRESS_BOOKS } from '../books.js';
-import { addressbookQueryBody, syncCollectionBody } from '../dav-xml.js';
+import {
+  addressbookSearchBody,
+  supportsReport,
+  syncCollectionBody,
+} from '../dav-xml.js';
 import { notes, shapedAddressBook, untrustedFields } from '../output-schema.js';
 import { ownWordsResult, run, untrustedResult } from '../result.js';
 import { shapeAddressBook } from '../shape.js';
@@ -159,19 +163,28 @@ export function registerBookTools(
           addressbook_query:
             probe === undefined
               ? dav.includes('addressbook')
-              : await works(() =>
+              : // Filtered, on a UID no card has: it tests the filter and
+                // returns nothing.
+                await works(() =>
                   context.api.report(
                     probe.url,
                     1,
-                    addressbookQueryBody(['UID'])
+                    addressbookSearchBody(
+                      [
+                        {
+                          field: 'UID',
+                          term: 'carddav-mcp-probe',
+                          match: 'equals',
+                        },
+                      ],
+                      { props: ['UID'] }
+                    )
                   )
                 ),
           sync_collection:
             probe === undefined
               ? dav.includes('sync-collection')
-              : await works(() =>
-                  context.api.syncReport(probe.url, syncCollectionBody())
-                ),
+              : await supportsSync(context, probe.url),
         };
         if (probe === undefined) {
           collected.push(
@@ -198,6 +211,28 @@ export function registerBookTools(
         });
       })
   );
+}
+
+/**
+ * Asked of `supported-report-set`, since an initial sync returns every card. A
+ * server that does not answer the property gets that sync as before.
+ */
+async function supportsSync(
+  context: ToolContext,
+  url: string
+): Promise<boolean> {
+  try {
+    const [response] = await context.api.propfind(url, 0, [
+      'D:supported-report-set',
+    ]);
+    const reports = response?.props['supported-report-set'];
+    if (reports !== undefined && reports !== '') {
+      return supportsReport(reports, 'sync-collection');
+    }
+  } catch {
+    // Fall through to the real request.
+  }
+  return works(() => context.api.syncReport(url, syncCollectionBody()));
 }
 
 /**

@@ -294,6 +294,24 @@ export class FakeCardDav {
       (init.headers as Record<string, string> | undefined)?.Depth ?? '0'
     );
 
+    if (body.includes('supported-report-set')) {
+      const set = this.tag('D:supported-report-set');
+      const one = this.tag('D:supported-report');
+      const report = this.tag('D:report');
+      const name =
+        this.options.refuseSync === true
+          ? 'expand-property'
+          : 'sync-collection';
+      return this.reply(
+        207,
+        this.envelope(
+          this.response(
+            path,
+            `<${set}><${one}><${report}><${this.tag(`D:${name}`)}/></${report}></${one}></${set}>`
+          )
+        )
+      );
+    }
     if (path === '/.well-known/carddav') {
       return this.reply(301, '', { location: '/' });
     }

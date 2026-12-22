@@ -100,15 +100,12 @@ the card than it does as bytes. A tool ceiling set above the read ceiling is a
 tool ceiling that never fires — the read refuses first, with a message about
 byte counts instead of one naming the tool that can help.
 
-## Everything is `partial: true`
+## A listing shows less than the card holds
 
 That is `list_contacts` working as intended. A listing asks the server for a
 dozen named properties rather than for whole cards, which is the difference
 between kilobytes and megabytes on a real address book. `get_contact` returns the
-whole card.
-
-Nothing is lost by it: the write tools never build on a partial card, they fetch
-the whole thing first.
+whole card, and the write tools always fetch it before changing anything.
 
 ## A card in my address book cannot be read
 

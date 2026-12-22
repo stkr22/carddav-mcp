@@ -125,7 +125,7 @@ function shapesValidly(cardText: string): void {
   } catch {
     return;
   }
-  const summary = shapeSummary(card, book, 'x.vcf', '"1"', true);
+  const summary = shapeSummary(card, book, 'x.vcf');
   expect(shapedContact.safeParse(summary).success).toBe(true);
   const full = shapeFull(card, book, 'x.vcf', '"1"');
   expect(fullContact.safeParse(full).success).toBe(true);

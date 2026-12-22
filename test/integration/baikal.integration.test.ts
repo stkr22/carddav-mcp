@@ -122,7 +122,8 @@ describe('writing against sabre', () => {
       await server.call('list_contacts', { address_books: ['private'] })
     );
     const [contact] = listed.contacts as Record<string, unknown>[];
-    expect(contact?.etag).toBeTruthy();
+    const read = data(await server.call('get_contact', { id: contact?.id }));
+    expect((read.contact as Record<string, unknown>).etag).toBeTruthy();
     await server.call('update_contact', {
       id: contact?.id,
       title: 'Rear Admiral',

@@ -43,9 +43,8 @@ reliably from six than from eighteen — see
 **A listing stays cheap on a real address book.** `list_contacts` asks the
 server for a dozen named properties rather than for whole cards, which is the
 difference between a few kilobytes and several megabytes once inline photos are
-involved. The entries it returns say `partial` out loud, because a card
-retrieved that way is missing everything nobody asked for — and the write path
-refuses to build on one, re-fetching every time.
+involved. A card retrieved that way is missing everything nobody asked for, so
+the write path never builds on a listing and re-fetches every time.
 
 **Both group conventions, read and written.** vCard 4 defines `KIND:group` with
 `MEMBER`. Apple got there first and shipped `X-ADDRESSBOOKSERVER-KIND` on top of
@@ -245,7 +244,6 @@ repeated here.
   "contacts": [
     {
       "id": "c1.L2FkZHJlc3Nib29rcy95b3Uvd29yay8.YWRhLnZjZg",
-      "uid": "uid-ada",
       "address_book": "/addressbooks/you/work/",
       "formatted_name": "Ada Lovelace",
       "name": { "family": "Lovelace", "given": "Ada" },
@@ -254,13 +252,7 @@ repeated here.
       "emails": [
         { "value": "ada@example.net", "types": ["work"], "preferred": false }
       ],
-      "photo": {
-        "storage": "inline",
-        "media_type": "image/jpeg",
-        "bytes": 34012
-      },
-      "version": "3.0",
-      "partial": true
+      "birthday": { "month": 12, "day": 10, "raw": "--12-10" }
     }
   ],
   "count": 1

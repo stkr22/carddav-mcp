@@ -134,7 +134,7 @@ whatever another client just saved.
 
 The half of that rule which is easy to miss: a card from a **listing** is
 incomplete by design, because a listing asks for a dozen named properties rather
-than whole cards. Those entries carry `partial: true`, and the write path never
+than whole cards. The write path never
 accepts one — it issues its own `GET` every time. A write built on a partial card
 would delete the photo, the addresses and every `X-` property the caller never
 mentioned.

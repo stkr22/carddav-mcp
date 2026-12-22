@@ -250,7 +250,7 @@ describe('get_server_info', () => {
 });
 
 describe('list_contacts', () => {
-  it('returns summaries and marks them partial', async () => {
+  it('returns summaries', async () => {
     await open();
     const data = dataOf(await call(session, 'list_contacts'));
     const contacts = data.contacts as Record<string, unknown>[];
@@ -260,7 +260,7 @@ describe('list_contacts', () => {
     ]);
     // A listing fetches only the summary properties, so the card behind one of
     // these entries is missing everything else it has.
-    expect(contacts.every((contact) => contact.partial === true)).toBe(true);
+    expect(contacts.every((contact) => contact.etag === undefined)).toBe(true);
   });
 
   it('splits ORG into organisation and department', async () => {

@@ -29,17 +29,10 @@ const DATAMARK_BYTES = 10;
 /**
  * The size of a result as it actually goes out.
  *
- * Two corrections over `JSON.stringify(value).length`, which is what this used
- * to measure, and both of them ran the same way — the budget accepted payloads
- * larger than the ceiling it is named after:
- *
- * - **Pretty, not compact.** Every result here is emitted as
- *   `JSON.stringify(value, null, 2)`. Measured on a 500-contact listing the
- *   indented form is 1.36× the compact one, so a payload waved through at
- *   399 KB left as 543 KB.
- * - **Bytes, not UTF-16 code units.** `.length` counts units. A German or
- *   Japanese address book is two or three bytes per character, against a
- *   constant with `BYTES` in its name.
+ * Bytes, not UTF-16 code units: a German or Japanese address book is two or
+ * three bytes per character, against a constant with `BYTES` in its name.
+ * Compact, which is how every result here is emitted — indentation was a third
+ * of each answer and told the reader nothing.
  *
  * The duplicate `structuredContent` is deliberately *not* counted twice: it
  * carries the same value, a client renders one of the two, and charging for
@@ -47,7 +40,7 @@ const DATAMARK_BYTES = 10;
  * nobody reads.
  */
 function emittedBytes(value: unknown): number {
-  return Buffer.byteLength(JSON.stringify(value, null, 2), 'utf8');
+  return Buffer.byteLength(JSON.stringify(value), 'utf8');
 }
 
 export function textResult(text: string): CallToolResult {
@@ -111,6 +104,10 @@ export function budget(
     const keep = Math.floor(list.length / 2);
     dropped += list.length - keep;
     current = withArrayAt(current, path, list.slice(0, keep));
+    // A top-level list that is trimmed is one `count` was counting.
+    if (path.length === 1 && typeof current.count === 'number') {
+      current = { ...current, count: current.count - (list.length - keep) };
+    }
   }
 
   const result = finished(current, dropped);
@@ -208,7 +205,7 @@ export function untrustedResult(
     followUp
   ) as Record<string, unknown> & { untrusted: true; source: 'carddav' };
   return {
-    content: [{ type: 'text', text: JSON.stringify(value, null, 2) }],
+    content: [{ type: 'text', text: JSON.stringify(value) }],
     structuredContent: value,
   };
 }
@@ -235,9 +232,60 @@ export function ownWordsResult(
 ): CallToolResult {
   const value = budget(data, followUp);
   return {
-    content: [{ type: 'text', text: JSON.stringify(value, null, 2) }],
+    content: [{ type: 'text', text: JSON.stringify(value) }],
     structuredContent: value,
   };
+}
+
+/** Where a page sits in the whole result, and how the answer is emitted. */
+export interface Page {
+  /** The key of the paged array. */
+  key: string;
+  offset: number;
+  /** Entries in the whole result, before offset and limit. */
+  total: number;
+}
+
+/**
+ * One page of a listing, shrunk to fit, naming the offset of the next.
+ *
+ * Apart from `budget` because only here is the offset known: a note written
+ * before trimming told the caller to continue past entries it never received.
+ */
+export function pagedResult(
+  data: Record<string, unknown>,
+  page: Page,
+  emit: (value: Record<string, unknown>) => CallToolResult = untrustedResult
+): CallToolResult {
+  const items = data[page.key] as unknown[];
+  const earlier = (data.notes as string[] | undefined) ?? [];
+  let shown = items.length;
+  for (;;) {
+    const left = Math.max(0, page.total - page.offset - shown);
+    const next = `offset=${page.offset + shown}`;
+    const why =
+      shown < items.length
+        ? `left out to keep the answer under ${MAX_RESULT_BYTES} bytes or ` +
+          'past the limit. Pass'
+        : 'past the limit. Raise limit, pass';
+    const notes =
+      left === 0
+        ? earlier
+        : [
+            ...earlier,
+            `${left} more entr${left === 1 ? 'y was' : 'ies were'} ${why} ` +
+              `${next} for the next page, or narrow the request.`,
+          ];
+    const value = {
+      ...data,
+      [page.key]: items.slice(0, shown),
+      count: shown,
+      ...(notes.length > 0 ? { notes } : {}),
+    };
+    const size = emittedBytes({ untrusted: true, source: 'carddav', ...value });
+    if (size <= MAX_RESULT_BYTES || shown <= 1) return emit(value);
+    shown = Math.floor(shown / 2);
+  }
 }
 
 /**
@@ -272,7 +320,7 @@ export function fencedUntrustedResult(
         type: 'text',
         text: `${warning}${wrapUntrusted(boundedFence(fenced))}`,
       },
-      { type: 'text', text: JSON.stringify(value, null, 2) },
+      { type: 'text', text: JSON.stringify(value) },
     ],
     structuredContent: value,
   };

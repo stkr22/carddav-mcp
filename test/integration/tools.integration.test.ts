@@ -145,7 +145,6 @@ describe('contacts', () => {
     expect(contact?.formatted_name).toBe('Ada Lovelace');
     expect(contact?.organization).toBe('Analytical Engines');
     // A listing retrieves only the summary properties.
-    expect(contact?.partial).toBe(true);
     expect(contact?.note).toBeUndefined();
   });
 
