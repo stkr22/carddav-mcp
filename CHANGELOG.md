@@ -49,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Updated `cross-spawn`, `ws`, `vite` and `supergateway` (4.5.0) for published
   advisories.
+- Moved the `node:26-alpine` base image to its current build.
 - The image is scanned before it is pushed.
 
 ### Added

@@ -8,7 +8,7 @@
 # (.github/scripts/check-base-image-pin.sh): `node:lts-alpine` and
 # `node:26-alpine` must resolve to the same digest, and the digest pinned below
 # must be a Node 26 image. The day 26 leaves LTS, that fails.
-FROM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS build
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts
@@ -17,7 +17,7 @@ COPY src ./src
 RUN npm run build && npm prune --omit=dev --ignore-scripts
 
 # Runtime
-FROM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS runtime
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
 
@@ -65,7 +65,7 @@ ENTRYPOINT ["node", "dist/index.js"]
 # MCP_ALLOW_NO_AUTH=true. Clients send `Authorization: Bearer <key>`; /healthz stays
 # open for the probes. The network policy in front is still worth having.
 # ---------------------------------------------------------------------------
-FROM node:26-alpine@sha256:6bd9ab43c0ec0190ca7b2d193906cb8b7edf6e7f4afa43ddeccd6452710bffb5 AS gateway
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS gateway
 WORKDIR /gateway
 COPY docker/mcp-http/package.json docker/mcp-http/package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
