@@ -947,7 +947,7 @@ describe('listings: birthday, include and paging', () => {
       await call(session, 'list_contacts', { include: ['urls'] })
     );
     expect(named(listed)?.urls).toEqual([
-      { value: 'https://wide.example.net/', types: ['work'], preferred: false },
+      { value: 'https://wide.example.net/', types: ['work'] },
     ]);
     expect(named(listed)).not.toHaveProperty('addresses');
     const body = fake.requests

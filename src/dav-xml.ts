@@ -526,12 +526,6 @@ export function privileges(prop: unknown): string[] {
   );
 }
 
-/**
- * Reads a plain text property, decoding entities.
- *
- * An element the server sent as empty (`<D:displayname />`) parses to an empty
- * string or an empty object depending on the shape; both mean absent here.
- */
 /** Whether a `supported-report-set` names the report. */
 export function supportsReport(prop: unknown, name: string): boolean {
   if (prop === undefined || prop === null || typeof prop !== 'object') {
@@ -546,6 +540,12 @@ export function supportsReport(prop: unknown, name: string): boolean {
   });
 }
 
+/**
+ * Reads a plain text property, decoding entities.
+ *
+ * An element the server sent as empty (`<D:displayname />`) parses to an empty
+ * string or an empty object depending on the shape; both mean absent here.
+ */
 export function textOf(prop: unknown): string | undefined {
   if (prop === undefined || prop === null) return undefined;
   if (typeof prop === 'object') return undefined;
@@ -652,7 +652,6 @@ export const SUMMARY_PROPS: readonly VCardProp[] = [
   'CATEGORIES',
   'BDAY',
   'ANNIVERSARY',
-  'REV',
   'VERSION',
   'KIND',
   'X-ADDRESSBOOKSERVER-KIND',
@@ -698,6 +697,18 @@ export function addressbookQueryBody(props?: readonly VCardProp[]): string {
   <D:prop>
     <D:getetag/>
 ${addressData(props)}
+  </D:prop>
+  <C:filter/>
+</C:addressbook-query>
+`;
+}
+
+/** The same without the cards: only which resources there are. */
+export function addressbookNamesBody(): string {
+  return `${DECL}
+<C:addressbook-query ${NS}>
+  <D:prop>
+    <D:getetag/>
   </D:prop>
   <C:filter/>
 </C:addressbook-query>

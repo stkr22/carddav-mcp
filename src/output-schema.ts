@@ -16,9 +16,6 @@ import { z } from 'zod';
  * changes nothing at runtime.
  */
 
-/** A record this server passes on as it arrived. */
-export const record = z.looseObject({}).meta({ additionalProperties: true });
-
 /**
  * The marker every result built from address book content carries.
  *
@@ -52,10 +49,14 @@ export const notes = z.array(z.string()).optional();
 export const typedValue = z
   .looseObject({
     value: z.string(),
-    types: z.array(z.string()).describe('TYPE parameters, lowercased.'),
+    types: z
+      .array(z.string())
+      .optional()
+      .describe('TYPE parameters, lowercased. Absent when there are none.'),
     preferred: z
       .boolean()
-      .describe('TYPE=PREF in vCard 3.0, or PREF=1 in vCard 4.0.'),
+      .optional()
+      .describe('Present, and true, only on a preferred entry.'),
   })
   .meta({ additionalProperties: true });
 
@@ -79,7 +80,7 @@ export const partialDate = z
 /** A postal address, component by component as vCard stores it. */
 export const postalAddress = z
   .looseObject({
-    types: z.array(z.string()),
+    types: z.array(z.string()).optional(),
     preferred: z.boolean().optional(),
     po_box: z.string().optional(),
     extended: z.string().optional(),
@@ -141,12 +142,11 @@ export const security = z
 /**
  * A contact as a listing reports it.
  *
- * `partial` is load-bearing rather than decorative. A listing retrieves only
- * the properties in `SUMMARY_PROPS`, so the card behind one of these entries is
- * missing everything else it has — and a read-modify-write built on it would
- * delete the caller's photo, their addresses and every X-property their phone
- * wrote. The field says so out loud; the structural guarantee is that the write
- * path issues its own GET and never accepts one of these.
+ * A listing retrieves only the properties in `SUMMARY_PROPS`, so the card behind
+ * one of these entries is missing everything else it has — and a
+ * read-modify-write built on it would delete the caller's photo, their addresses
+ * and every X-property their phone wrote. The write path therefore issues its
+ * own GET and never accepts one of these.
  */
 export const shapedContact = z
   .looseObject({

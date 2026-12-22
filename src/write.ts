@@ -18,11 +18,13 @@ import {
   serializeVCard,
   touch,
   versionOf,
+  writeAddresses,
+  writeComponents,
   writeMultiValue,
-  writeStructured,
   writeText,
   writeTyped,
   type TypedInput,
+  type TypeInput,
   type VCardVersion,
 } from './vcard.js';
 
@@ -49,8 +51,7 @@ export type { TypedInput };
  */
 
 /** One postal address on the way in. */
-export interface AddressInput {
-  type?: string | undefined;
+export interface AddressInput extends TypeInput {
   po_box?: string | undefined;
   extended?: string | undefined;
   street?: string | undefined;
@@ -185,7 +186,7 @@ export function keyPart(value: string | null | undefined): string {
   return `s:${value}`;
 }
 
-/** How many properties a write touches, for the approval dialog. */
+/** The properties a write touches, for the approval dialog. */
 export function changedFieldNames(fields: ContactFields): string[] {
   return CONTACT_FIELD_KEYS.filter((key) => fields[key] !== undefined);
 }
@@ -231,46 +232,45 @@ export function applyFields(
     'name_suffix',
   ] as const;
   if (nameKeys.some((key) => fields[key] !== undefined)) {
-    const current = structuredNameOf(card);
-    const next = nameKeys.map((key, index) => {
-      const value = fields[key];
-      if (value === undefined) return current[index] ?? '';
-      return value === null ? '' : value;
-    });
-    writeStructured(card, 'n', next.every((part) => part === '') ? null : next);
+    writeComponents(
+      card,
+      'n',
+      nameKeys.map((key) => fields[key])
+    );
+    if (
+      fields.formatted_name === undefined &&
+      readText(card, 'fn') !== undefined
+    ) {
+      notes.push(
+        'The name parts changed and formatted_name, which clients display, ' +
+          'did not. Pass formatted_name as well if it should follow.'
+      );
+    }
   }
 
-  // ORG, likewise.
-  if (fields.organization !== undefined || fields.department !== undefined) {
-    // Every component: units past the first are kept as they were.
-    const parts = readStructured(card, 'org');
-    const at = (index: number): string => parts[index] ?? '';
-    const organization =
-      fields.organization === undefined ? at(0) : (fields.organization ?? '');
-    const department =
-      fields.department === undefined ? at(1) : (fields.department ?? '');
-    const next = [organization, department, ...parts.slice(2)];
-    while (next.length > 0 && next.at(-1) === '') next.pop();
-    writeStructured(
-      card,
-      'org',
-      next.length === 0 ? null : next,
-      // ORG is structured but not multi-value; see `writeStructured`.
-      { nested: false }
-    );
-  }
+  // ORG, likewise. Units past the department are kept as they were.
+  writeComponents(card, 'org', [fields.organization, fields.department]);
 
   writeTyped(card, 'email', fields.emails);
   writeTyped(card, 'tel', fields.phones);
   writeTyped(card, 'url', fields.urls);
   writeTyped(card, 'impp', fields.instant_messaging);
 
-  if (fields.addresses !== undefined) {
-    card.removeAllProperties('adr');
-    for (const address of fields.addresses ?? []) {
-      writeAddress(card, address);
-    }
-  }
+  writeAddresses(
+    card,
+    fields.addresses?.map((address) => ({
+      ...address,
+      parts: [
+        address.po_box ?? '',
+        address.extended ?? '',
+        address.street ?? '',
+        address.locality ?? '',
+        address.region ?? '',
+        address.postal_code ?? '',
+        address.country ?? '',
+      ],
+    })) ?? (fields.addresses as null | undefined)
+  );
 
   writeMultiValue(card, 'categories', fields.categories);
 
@@ -288,6 +288,8 @@ export function applyFields(
     // unambiguous; 4.0's `date-and-or-time` is the default and needs no
     // parameter.
     if (version === '3.0') prop.setParameter('value', 'date');
+    // What makes Apple's and other clients show no year instead of 1604.
+    if (substitutedYear) prop.setParameter('x-apple-omit-year', '1604');
     prop.setValue(text);
     card.addProperty(prop);
     if (substitutedYear) {
@@ -300,29 +302,6 @@ export function applyFields(
   }
 
   return { notes };
-}
-
-function writeAddress(card: ICAL.Component, address: AddressInput): void {
-  const prop = new ICAL.Property('adr', card);
-  if (address.type !== undefined && address.type.trim().length > 0) {
-    prop.setParameter('type', address.type.trim().toUpperCase());
-  }
-  // Folded like every other writer. The schema already refuses a control
-  // character in an address component, so this is symmetry rather than a
-  // fix — the one serialiser that did not fold was the one a reader had to
-  // reason about separately.
-  prop.setValues([
-    [
-      address.po_box ?? '',
-      address.extended ?? '',
-      address.street ?? '',
-      address.locality ?? '',
-      address.region ?? '',
-      address.postal_code ?? '',
-      address.country ?? '',
-    ].map((part) => foldNewlines(part)),
-  ] as never);
-  card.addProperty(prop);
 }
 
 /**
@@ -368,6 +347,19 @@ export function assertWritable(book: AddressBookEntry): void {
     throw new ToolInputError(
       `carddav-mcp: ${book.path} is read-only for this account, so nothing ` +
         'can be written to it. list_address_books marks such books read_only.'
+    );
+  }
+}
+
+/** Refuses to change or delete a card without an ETag to guard the request. */
+export function assertGuarded(
+  etag: string | undefined
+): asserts etag is string {
+  if (etag === undefined) {
+    throw new PreconditionFailedError(
+      'carddav-mcp: the CardDAV server sent no usable ETag for this card (a ' +
+        'weak validator does not count), so a concurrent edit could not be ' +
+        'told from a clean write. Nothing was changed.'
     );
   }
 }
@@ -424,13 +416,7 @@ export async function replaceCard(
 ): Promise<{ etag: string | undefined }> {
   assertWritable(book);
   ensureFormattedName(card);
-  if (etag === undefined) {
-    throw new PreconditionFailedError(
-      'carddav-mcp: this server would not be able to tell a concurrent edit ' +
-        'from a clean write, because the CardDAV server sent no usable ETag ' +
-        'for the card (a weak validator does not count). Nothing was written.'
-    );
-  }
+  assertGuarded(etag);
   touch(card);
   const vcf = serializeVCard(card);
   assertFits(book, vcf);
@@ -447,13 +433,7 @@ export async function deleteCard(
   etag: string | undefined
 ): Promise<void> {
   assertWritable(book);
-  if (etag === undefined) {
-    throw new PreconditionFailedError(
-      'carddav-mcp: the CardDAV server sent no usable ETag for this card, so ' +
-        'a delete could not be guarded against a concurrent edit. Nothing was ' +
-        'deleted.'
-    );
-  }
+  assertGuarded(etag);
   const url = resourceUrl(book, resourceName);
   await api.del(url, etag);
 }
@@ -466,7 +446,9 @@ export async function deleteCard(
  * round-trip rather than duplicating.
  */
 export function cardFromRaw(raw: string): ICAL.Component {
-  const card = parseVCard(raw, 'the raw_vcard argument');
+  // Folded first: a bare CR is a line break to other readers and not to this
+  // parser, so what follows one would be stored without being checked here.
+  const card = parseVCard(foldNewlines(raw), 'the raw_vcard argument');
   // A group card is not a contact, and the two tools that take `raw_vcard`
   // are contact tools: `create_contact` would otherwise create a group past
   // `create_group`'s convention choice, and `update_contact` would turn a

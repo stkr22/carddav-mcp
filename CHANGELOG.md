@@ -13,6 +13,59 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-22
+
+### Fixed
+
+- Discovery gave up when the configured root answered 403, 404 or 405, instead
+  of trying `/.well-known/carddav`. A network failure, on the other hand, was
+  taken for "not here" and could leave the server without address books until it
+  was restarted.
+- Changing a vCard 4.0 card that already had a `REV` was reported as an error
+  although it had been written.
+- Group members whose UID is stored as `urn:uuid:…` (vCard 4.0) or contains a
+  colon (Apple's `…:ABPerson`) were not resolved, not removed, or written as a
+  broken reference.
+- Changing one part of a name escaped the commas of the others and dropped the
+  parameters of `N`; the same parameters were dropped from `ORG`.
+- Changing `addresses` lost types, labels and the preferred flag, also of an
+  address passed back unchanged.
+- An email, phone or URL passed back as `get_contact` showed it was not always
+  recognised: it lost its label, and a URL its stored credentials.
+- A bare carriage return in a group's note, or in `raw_vcard`, was stored as is,
+  where other readers take it for a new line of the card.
+- `move_contact` left the contact in both books when the server sent no usable
+  ETag. All write tools now refuse such a card, and a read-only book, before
+  asking.
+- `list_changes` could not go past 500 entries, said both to keep and not to
+  keep the token, returned a token with `&` still escaped, and did not say when
+  the server had cut its answer short.
+- The first `list_changes` of a book listed cards deleted long ago (Radicale).
+- `create_contact` and `update_contact` on a vCard 4.0 card answered with an
+  incomplete or missing birthday or anniversary; the stored card was right.
+- `get_contact` refused a card with a photo past 1 MiB, and cut a note at 2000
+  characters while naming itself as the way to read the rest.
+- `export_contacts` could not export a book past 16 MiB, nor get past one card
+  too large for an answer.
+- A phone number typed with spaces (`089 123456`) did not find `+49 89 123456`,
+  and `+49 (0)89 …` was not found by its international form.
+- `equals` on `N`, `ORG` or `ADR` did not match a single component.
+- A search falls back to listing when the server answers `supported-filter`.
+
+### Changed
+
+- **`types` and `preferred` are left out where the card states none**, and
+  listings leave out `revised` and `photo`.
+- `list_changes` takes an `offset`; `addresses` accept `types` and `preferred`.
+- `export_contacts` of a book fetches only the cards of the page.
+- `create_group` without members no longer reads the whole address book twice.
+- A birthday without a year on a vCard 3.0 card carries `X-APPLE-OMIT-YEAR`, so
+  clients do not show 1604.
+- `update_contact` says when a name changed and the displayed name did not.
+- Shorter tool schemas, which every session pays for.
+- Updated all dependencies and GitHub Actions.
+- The Radicale integration suite runs in the dev container (`CARDDAV_TEST_URL`).
+
 ## [0.2.0] - 2026-12-22
 
 ### Fixed
@@ -457,6 +510,7 @@ photos, on any server that speaks the standard.
   export that keeps the properties this server does not model — because an
   export that dropped them would be a backup that silently loses data.
 
+[0.3.0]: https://github.com/stkr22/carddav-mcp/releases/tag/v0.3.0
 [0.2.0]: https://github.com/stkr22/carddav-mcp/releases/tag/v0.2.0
 [0.1.4]: https://github.com/ni-c/carddav-mcp/releases/tag/v0.1.4
 [0.1.3]: https://github.com/ni-c/carddav-mcp/releases/tag/v0.1.3

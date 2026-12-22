@@ -1,6 +1,6 @@
 {
   "name": "@ni-c/carddav-mcp",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "mcpName": "io.github.ni-c/carddav-mcp",
   "description": "Model Context Protocol (MCP) server for CardDAV address books: contacts, groups and photos",
   "keywords": [
@@ -67,7 +67,7 @@
     "@modelcontextprotocol/client": "^2.0.0",
     "@types/node": "^26.4.1",
     "@vitest/coverage-v8": "5.1.2",
-    "fast-check": "^4.9.0",
+    "fast-check": "^5.0.1",
     "mcp-integration-harness": "^0.4.0",
     "oxlint": "^1.81.0",
     "prettier": "^3.9.6",

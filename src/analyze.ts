@@ -25,10 +25,16 @@ import { randomUUID } from 'node:crypto';
 /**
  * Cap on a single free-text field before it is handed to the model.
  *
- * A contact listing is many short entries rather than one long document, and
- * the full text of any single card is one `get_contact` away.
+ * A listing is many short entries rather than one long document, and the full
+ * text of any single card is one read away.
  */
 export const MAX_TEXT_CHARS = 2_000;
+
+/**
+ * Cap on the note of a single card that was asked for by id. As long as a note
+ * this server accepts, so that one it wrote can be read, edited and put back.
+ */
+export const MAX_NOTE_CHARS = 8_192;
 
 /**
  * Cap on a single-line field — a name, an organisation, an email address.
@@ -334,7 +340,7 @@ export function sanitizeText(input: string, maxChars = MAX_TEXT_CHARS): string {
     .replace(/\n{3,}/g, '\n\n')
     .trim();
   return normalized.length > maxChars
-    ? `${normalized.slice(0, maxChars)}\n… (truncated at ${maxChars} characters — get_contact returns the full text)`
+    ? `${normalized.slice(0, maxChars)}\n… (truncated at ${maxChars} characters — export_contacts returns the full text)`
     : normalized;
 }
 

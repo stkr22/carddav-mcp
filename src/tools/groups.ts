@@ -37,12 +37,15 @@ import {
 import { shapeGroup } from '../shape.js';
 import {
   markAsGroup,
+  memberReference,
   membersOf,
   memberUid,
   setMembers,
   versionOf,
+  writeText,
 } from '../vcard.js';
 import {
+  assertWritable,
   blankCard,
   createCard,
   deleteCard,
@@ -259,24 +262,27 @@ export function registerGroupWriteTools(
       run(async () => {
         const { registry } = await resolveBooks(context);
         const book = registry.resolve(args.address_book);
+        assertWritable(book);
         const card = blankCard(book);
 
         const { groups } = await listGroups(context.api, [book]);
         const model = modelFor(groups, versionOf(card));
         markAsGroup(card, model);
-        card.updatePropertyWithValue('fn', args.name);
-        if (args.note !== undefined) {
-          card.updatePropertyWithValue('note', args.note);
-        }
+        writeText(card, 'fn', args.name);
+        writeText(card, 'note', args.note);
 
-        const { index, duplicates } = await memberIndex(context.api, book);
-        const { uids, missing } = resolveMembers(
+        // Reads the whole book, so only for a group that has members.
+        const { index, duplicates } =
+          (args.members ?? []).length === 0
+            ? { index: new Map<string, MemberTarget>(), duplicates: 0 }
+            : await memberIndex(context.api, book);
+        const { references, missing } = resolveMembers(
           registry,
           book.path,
           index,
           args.members ?? []
         );
-        setMembers(card, model, uids);
+        setMembers(card, model, references);
 
         const { resourceName, etag } = await createCard(
           context.api,
@@ -380,15 +386,16 @@ export function registerGroupWriteTools(
         // A member that is not a card (`mailto:` and the like) keeps its whole
         // reference, which `setMembers` writes back as it stands. Dropping what
         // has no UID deleted such members on any change, uncounted.
-        const current = membersOf(loaded.card).map(
-          (reference) => memberUid(reference) ?? reference
-        );
+        const current = membersOf(loaded.card).map((reference) => {
+          const uid = memberUid(reference);
+          return uid === undefined ? reference : memberReference(uid);
+        });
 
         const resolveList = (
           ids: readonly string[] | undefined
-        ): { uids: string[]; missing: string[] } =>
+        ): { references: string[]; missing: string[] } =>
           ids === undefined
-            ? { uids: [], missing: [] }
+            ? { references: [], missing: [] }
             : resolveMembers(registry, loaded.book.path, index, ids);
 
         const add = resolveList(args.add_members);
@@ -396,16 +403,16 @@ export function registerGroupWriteTools(
         const set = resolveList(args.set_members);
 
         const next = wantsSet
-          ? [...new Set(set.uids)]
+          ? [...new Set(set.references)]
           : [
               ...new Set([
-                ...current.filter((uid) => !remove.uids.includes(uid)),
-                ...add.uids,
+                ...current.filter((one) => !remove.references.includes(one)),
+                ...add.references,
               ]),
             ];
-        const added = next.filter((uid) => !current.includes(uid)).length;
+        const added = next.filter((one) => !current.includes(one)).length;
         const removedCount = current.filter(
-          (uid) => !next.includes(uid)
+          (one) => !next.includes(one)
         ).length;
 
         const outcome = await approval.requestApproval(
@@ -465,15 +472,8 @@ export function registerGroupWriteTools(
         }
         if (outcome.decision === 'pending') return outcome.result;
 
-        if (args.name !== undefined) {
-          loaded.card.updatePropertyWithValue('fn', args.name);
-        }
-        if (args.note !== undefined) {
-          loaded.card.removeAllProperties('note');
-          if (args.note !== null) {
-            loaded.card.updatePropertyWithValue('note', args.note);
-          }
-        }
+        writeText(loaded.card, 'fn', args.name);
+        writeText(loaded.card, 'note', args.note);
         if (wantsSet || wantsDelta) setMembers(loaded.card, model, next);
 
         const { etag } = await replaceCard(
@@ -595,7 +595,7 @@ export function registerGroupWriteTools(
 }
 
 /**
- * Turns contact ids into the UIDs a group card stores.
+ * Turns contact ids into the member references a group card stores.
  *
  * Ids are resolved through the index rather than by fetching each card: a group
  * of two hundred people would otherwise be two hundred GETs. The index is built
@@ -613,8 +613,8 @@ function resolveMembers(
   bookPath: string,
   index: Map<string, MemberTarget>,
   ids: readonly string[]
-): { uids: string[]; missing: string[] } {
-  const uids: string[] = [];
+): { references: string[]; missing: string[] } {
+  const references: string[] = [];
   const missing: string[] = [];
   const byId = new Map<string, string>();
   for (const [uid, target] of index) byId.set(target.id, uid);
@@ -630,7 +630,7 @@ function resolveMembers(
       missing.push(id);
       continue;
     }
-    uids.push(uid);
+    references.push(memberReference(uid));
   }
-  return { uids, missing };
+  return { references, missing };
 }

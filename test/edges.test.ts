@@ -18,7 +18,6 @@ import {
   ownWordsResult,
   run,
   sanitizeErrorBody,
-  textResult,
 } from '../src/result.js';
 import { boundedLimit } from '../src/entries.js';
 import { shapeFull } from '../src/shape.js';
@@ -231,7 +230,9 @@ describe('run', () => {
   });
 
   it('passes a normal result through untouched', async () => {
-    const result = await run(async () => textResult('fine'));
+    const result = await run(async () => ({
+      content: [{ type: 'text', text: 'fine' }],
+    }));
     expect(textOf(result)).toBe('fine');
     expect((result as { isError?: boolean }).isError).toBeUndefined();
   });
@@ -529,9 +530,7 @@ describe('discovery', () => {
 describe('get_contact_photo', () => {
   it('refuses an oversized photo in its own words, not the reader\u2019s', async () => {
     // The tool's ceiling has to sit below the read ceiling in `api.ts` once
-    // base64's third is accounted for, or this branch is unreachable and the
-    // caller gets "larger than 1048576 bytes" from the body reader instead of
-    // a sentence naming the tool that could help. It was 2 MiB, and was.
+    // base64's third is accounted for, or this branch is unreachable.
     const fake = new FakeCardDav({ books: [{ name: 'work' }] });
     fake.install();
     const image = Buffer.alloc(600 * 1024, 7).toString('base64');

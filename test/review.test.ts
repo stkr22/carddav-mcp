@@ -587,8 +587,8 @@ describe('the result budget', () => {
   it('get_contact shortens a card with thousands of emails instead of refusing', async () => {
     await open();
     const emails = Array.from(
-      { length: 8000 },
-      (_, i) => `EMAIL:person${i}@example.net`
+      { length: 12_000 },
+      (_, i) => `EMAIL;TYPE=WORK:person${i}@example.net`
     ).join('\r\n');
     fake.seed(
       'work',
@@ -605,7 +605,7 @@ describe('the result budget', () => {
     ).toBeFalsy();
     const data = dataOf(result);
     const contact = data.contact as { emails: unknown[] };
-    expect(contact.emails.length).toBeLessThan(8000);
+    expect(contact.emails.length).toBeLessThan(12_000);
     expect(JSON.stringify(data.notes)).toContain('left out');
   });
 });

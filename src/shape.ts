@@ -1,4 +1,9 @@
-import { assess, sanitizeShortText, sanitizeText } from './analyze.js';
+import {
+  assess,
+  MAX_NOTE_CHARS,
+  sanitizeShortText,
+  sanitizeText,
+} from './analyze.js';
 import { isOpaqueToken } from './api.js';
 import type { AddressBookEntry } from './books.js';
 import type { VCardProp } from './dav-xml.js';
@@ -6,12 +11,12 @@ import { isKnownYear } from './dates.js';
 import { buildEntityId } from './entity-id.js';
 import { redactUrlCredentials } from './redact.js';
 import {
+  componentsOf,
   groupModelOf,
   isPreferred,
   membersOf,
   memberUid,
   photoInfo,
-  propertyValue,
   readDate,
   readList,
   readStructured,
@@ -146,14 +151,24 @@ export function includeProps(
 function shapeTyped(
   entries: readonly { value: string; types: string[]; preferred: boolean }[],
   cleaner: (value: string | undefined) => string | undefined = clean
-): { value: string; types: string[]; preferred: boolean }[] {
-  return entries
-    .map((entry) => ({
-      value: cleaner(entry.value) ?? '',
-      types: entry.types,
-      preferred: entry.preferred,
-    }))
-    .filter((entry) => entry.value.length > 0);
+): Record<string, unknown>[] {
+  return entries.flatMap((entry) => {
+    const value = cleaner(entry.value);
+    return value === undefined
+      ? []
+      : [{ value, ...shapeTypes(entry.types, entry.preferred) }];
+  });
+}
+
+/** Only what the card states: on every row of a listing, absence is cheaper. */
+function shapeTypes(
+  types: string[],
+  preferred: boolean
+): Record<string, unknown> {
+  return {
+    ...(types.length > 0 ? { types } : {}),
+    ...(preferred ? { preferred } : {}),
+  };
 }
 
 /** The five components of `N`, dropped when the card carries none. */
@@ -197,20 +212,10 @@ function shapeOrg(card: ICAL.Component): {
 /** The seven components of `ADR`, per occurrence. */
 function shapeAddresses(card: ICAL.Component): Record<string, unknown>[] {
   return card.getAllProperties('adr').map((prop) => {
-    const raw = propertyValue(prop);
-    const parts = Array.isArray(raw) ? raw : [raw];
-    const at = (index: number): string | undefined => {
-      const part = parts[index];
-      const text = Array.isArray(part)
-        ? part.map((entry) => String(entry)).join(', ')
-        : String(part ?? '');
-      return clean(text);
-    };
+    const parts = componentsOf(prop);
+    const at = (index: number): string | undefined => clean(parts[index]);
     const label = prop.getParameter('label');
-    const entry: Record<string, unknown> = {
-      types: typesOf(prop),
-      preferred: isPreferred(prop),
-    };
+    const entry = shapeTypes(typesOf(prop), isPreferred(prop));
     const set = (key: string, value: string | undefined): void => {
       if (value !== undefined) entry[key] = value;
     };
@@ -316,8 +321,9 @@ function shapeCommon(
 /**
  * A contact as a listing reports it.
  *
- * Without what only a write needs: `etag`, `uid` and `version` cost context on
- * every row, and the write tools fetch the card themselves. `address_book` is
+ * Without the bookkeeping: `uid`, `version`, `revised` and the photo's metadata
+ * cost context on every row, and `get_contact` has them. Deleted rather than not
+ * requested, because Radicale answers a partial retrieval with whole cards. `address_book` is
  * kept only where more than one book was asked, since the id is opaque.
  */
 export function shapeSummary(
@@ -330,6 +336,8 @@ export function shapeSummary(
   const out = shapeCommon(card, book, resourceName, undefined);
   delete out.uid;
   delete out.version;
+  delete out.revised;
+  delete out.photo;
   if (!withBook) delete out.address_book;
   addExtras(out, card, includeProps(include));
   return out;
@@ -367,7 +375,7 @@ export function shapeFull(
   addExtras(out, card, ['ADR', 'URL', 'IMPP']);
 
   const note = readText(card, 'note');
-  if (note !== undefined) out.note = sanitizeText(note);
+  if (note !== undefined) out.note = sanitizeText(note, MAX_NOTE_CHARS);
 
   const others = otherProperties(card);
   if (others.length > 0) out.other_properties = others;
@@ -441,7 +449,7 @@ export function fencedTextOf(card: ICAL.Component): string {
   const note = readText(card, 'note');
   if (note !== undefined) {
     lines.push('Note:');
-    lines.push(sanitizeText(note));
+    lines.push(sanitizeText(note, MAX_NOTE_CHARS));
   }
   return lines.join('\n');
 }
