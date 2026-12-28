@@ -4,9 +4,6 @@ An [MCP](https://modelcontextprotocol.io) server that gives an LLM agent safe ac
 [CardDAV](https://datatracker.ietf.org/doc/html/rfc6352) address book (Nextcloud, Radicale, Baikal, SOGo, Fastmail,
 mailbox.org, iCloud, ...) over Streamable HTTP or stdio.
 
-> The server is being translated from TypeScript to Python on this branch, see [MIGRATION.md](MIGRATION.md). Version 0.3.0
-> is the last TypeScript release.
-
 ## What it does differently
 
 - **A listing stays cheap.** `list_contacts` asks the server for a dozen named properties instead of whole cards, which

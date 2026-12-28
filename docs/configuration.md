@@ -34,8 +34,11 @@ always asks the server. `get_server_info` then shows what the server supports, b
 
 | Variable | Default | |
 |---|---|---|
-| `MCP_API_KEYS` | required over HTTP | One or more tokens, separated by commas. Clients send `Authorization: Bearer <token>`. |
+| `MCP_API_KEYS` | required over HTTP | One or more tokens, separated by commas. Clients send `Authorization: Bearer <token>` or `X-API-Key: <token>`. |
 | `MCP_ALLOW_NO_AUTH` | `false` | `true` starts without tokens. |
+
+Without tokens, a browser is only let in from pages of this machine, because any page the user opens could otherwise call
+the server.
 
 MCP is served at `/mcp` on port 8000, and `/healthz` stays open for probes. With `--stdio` the server talks to the client
 that started it, and neither variable applies.

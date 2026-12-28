@@ -100,6 +100,13 @@ The refusal says which of the two mechanisms it is using and why — "this clien
 cannot ask the user directly", or "carddav-mcp was started with the approval
 dialog switched off, so nobody was asked".
 
+## Restarts and replicas
+
+Open questions and tokens are kept in the memory of the process: a question for
+15 minutes, a token for five. After a restart the tool simply asks again. Behind a
+load balancer, a client has to stay with one replica, or its answer reaches a
+process that never asked.
+
 ## Turning the dialog off
 
 ```sh

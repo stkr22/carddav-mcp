@@ -27,3 +27,25 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
           push: false
+
+      - name: Load the image for this machine
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: Containerfile
+          cache-from: type=gha
+          load: true
+          tags: carddav-mcp:test
+
+      # As it is deployed. What only fails there is a file it wants to write, or a dependency that is only in the dev group.
+      - name: Start it with a read-only file system
+        run: |
+          docker run --detach --name server --read-only --cap-drop ALL --publish 127.0.0.1:8000:8000 \
+            --env MCP_API_KEYS=not-a-secret carddav-mcp:test
+          if ! curl --silent --fail --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:8000/healthz; then
+            docker logs server
+            exit 1
+          fi
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' --request POST http://127.0.0.1:8000/mcp)" = 401
+          timeout 10 docker stop server
+          docker logs server

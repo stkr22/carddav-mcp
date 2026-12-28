@@ -12,8 +12,6 @@
 			"version": "0.14.0"
 		},
 		"ghcr.io/devcontainer-community/devcontainer-features/starship.rs:1": {},
-		// Only for the TypeScript reference in .legacy: remove it with MIGRATION.md.
-		"ghcr.io/devcontainers/features/node:2.1.2": { "version": "lts" },
 		"ghcr.io/stkr22/devcontainer-features/claude-code:4.1.0": {}
 	},
 	"customizations": {
@@ -57,8 +55,6 @@
 	},
 	"postCreateCommand": {
 		"uv-sync": "uv sync --group dev",
-		"uv-prek": "uv tool run prek install",
-		// The TypeScript version as a runnable reference: remove it with MIGRATION.md.
-		"legacy-reference": "[ -d .legacy ] || { mkdir .legacy && git archive v0.3.0 | tar -x -C .legacy && cd .legacy && npm ci --ignore-scripts && npm run build; }"
+		"uv-prek": "uv tool run prek install"
 	}
 }

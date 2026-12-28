@@ -2,11 +2,18 @@
 
 MCP server for one CardDAV account: contacts, groups and photos, 18 tools. Python 3.14, uv, the official `mcp` SDK.
 
-**If `MIGRATION.md` exists, the server is still being translated from TypeScript: read it first.**
-
 ## Structure
 
 - `src/carddav_mcp/` – the server
+  - `app.py` (command, HTTP, stdio), `httpauth.py` (API keys), `server.py` (one MCP server for all sessions)
+  - `tools/` – one module per kind of tool; `common.py` has the `@tool` decorator and `Call`, `__init__.py` the order
+  - `arguments.py`, `output_schema.py` (what a tool declares), `results.py` (what it answers, size limits, errors),
+    `approval.py` (dialog and token)
+  - `contentline.py` (a card as its stored lines), `vcard.py` (meaning of the properties), `shape.py` (card → answer),
+    `write.py` (arguments → card), `dates.py`, `groups.py`, `filter.py`
+  - `davxml.py`, `client.py` (every request), `discovery.py`, `books.py` (the registry), `entity_id.py`, `entries.py`
+    (listing and searching), `urls.py`
+  - `sanitize.py`, `redact.py`, `text.py`, `config.py`, `catalogue.py`, `toolfilter.py`, `errors.py`
 - `tests/unit/` – no network; `tests/integration/` – real Radicale and Baikal (docs/development.md)
 - `docs/` – `configuration.md`, `tools.md` (the tool contract), `approval.md`, `security.md` (the threat model)
 

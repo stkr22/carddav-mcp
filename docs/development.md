@@ -26,8 +26,8 @@ and they disagree a lot: XML prefixes, the form of hrefs, error preconditions, l
 - **Radicale** covers every tool once, in one story: the contact that is created is the one that is then changed, moved
   and deleted. Where it matters, the stored `.vcf` is read back over plain HTTP, because asking `get_contact` only proves
   that the server agrees with itself.
-- **Baikal** covers what differs. It is sabre/dav, like many hosted services: `/dav.php` in every path, lowercase XML
-  prefixes, `&#13;` for the line endings of a card, vCard 3.0 and 4.0, its own collation rules.
+- **Both** then run the same tests where servers differ. Baikal is sabre/dav, like many hosted services: `/dav.php` in
+  every path, lowercase XML prefixes, `&#13;` for the line endings of a card, vCard 3.0 and 4.0, its own collation rules.
 
 In the dev container both are running. Elsewhere:
 

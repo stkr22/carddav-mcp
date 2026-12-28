@@ -1,6 +1,3 @@
-# The TypeScript reference used during the Python migration (MIGRATION.md)
-/.legacy/
-
 # Python
 __pycache__/
 *.py[cod]
