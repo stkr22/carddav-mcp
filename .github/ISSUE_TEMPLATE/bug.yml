@@ -6,7 +6,7 @@ body:
     id: version
     attributes:
       label: 'carddav-mcp version'
-      placeholder: '0.1.0 (npm version, docker tag or commit)'
+      placeholder: '0.3.0 (image tag or commit)'
     validations:
       required: true
   - type: input
@@ -36,6 +36,6 @@ body:
     attributes:
       label: Relevant output
       description: >-
-        Tool result or stderr. Please redact tokens, private keys, internal hostnames
-        and IPs — this issue is public.
+        Tool result or stderr. Please redact credentials, hostnames and everything
+        about real contacts — this issue is public.
       render: text

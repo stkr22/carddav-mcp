@@ -1,0 +1,92 @@
+[build-system]
+requires = ["uv_build~=0.14.0"]
+build-backend = "uv_build"
+
+[project]
+name = "carddav-mcp"
+version = "0.3.0"
+description = "MCP server for CardDAV address books: contacts, groups and photos"
+authors = [
+    { name = "stkr22", email = "98834911+stkr22@users.noreply.github.com" }
+]
+readme = "README.md"
+license = "MIT"
+license-files = [
+    "LICENSE",
+]
+requires-python = ">=3.14,<3.15"
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Programming Language :: Python",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3.14",
+]
+dependencies = [
+    "httpx2~=2.18",
+    "idna~=3.22",
+    "mcp~=2.4",
+    "pydantic~=2.14",
+    "starlette~=1.11",
+    "tzdata>=2026.1",
+    "uvicorn~=0.58.0",
+]
+
+[project.scripts]
+carddav-mcp = "carddav_mcp.app:main"
+
+[project.urls]
+Homepage = "https://github.com/stkr22/carddav-mcp"
+Repository = "https://github.com/stkr22/carddav-mcp"
+Documentation = "https://github.com/stkr22/carddav-mcp/tree/main/docs"
+Issues = "https://github.com/stkr22/carddav-mcp/issues"
+Changelog = "https://github.com/stkr22/carddav-mcp/blob/main/CHANGELOG.md"
+
+[dependency-groups]
+dev = [
+    "hypothesis~=6.179",
+    "pytest~=9.2.0",
+    "pytest-asyncio~=1.5.0",
+    "pytest-cov~=7.1.0",
+    "pytest-timeout~=2.4.0",
+    "ruff~=0.17.8",
+    "ty~=1.5.0",
+]
+
+[tool.uv]
+required-version = "~=0.14.0"
+
+[tool.ty.rules]
+possibly-unresolved-reference = "warn"
+unused-ignore-comment = "warn"
+
+[tool.pytest.ini_options]
+minversion = "9.0"
+addopts = ["-ra", "-q"]
+testpaths = [
+    "tests",
+]
+pythonpath = ["."]  # tests import shared helpers as `tests.*`
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+timeout = "30"
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = [
+    "E", "F", "I", "UP", "N", "B", "C4", "RET", "SIM", "ARG", "PTH", "W", "Q",
+    "TID", "ICN", "PIE", "ERA", "PL", "RUF", "ASYNC", "D", "S",
+]
+ignore = [
+    "E203",
+    "D203",  # Incompatible with D211
+    "D213",  # Incompatible with D212
+    "PLR0913",  # MCP tool signatures are their parameter lists
+    "PLR0917",
+]
+allowed-confusables = ["’"]
+
+[tool.ruff.lint.per-file-ignores]
+"__init__.py" = ["F401"]
+"tests/**/*.py" = ["S101", "S105", "S106", "S107", "PLR0911", "PLR2004", "D", "ARG001", "ARG002"]

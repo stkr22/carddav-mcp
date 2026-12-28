@@ -1,11 +1,23 @@
-node_modules/
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
 dist/
-coverage/
-docs/.vitepress/cache/
-docs/.vitepress/dist/
-*.log
+.venv/
+.pytest_cache/
+.ruff_cache/
+.hypothesis/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+
+# Local settings and secrets
 .env
 .env.*
-*.local
-.npmrc
+!.env.example
+.claude/settings.local.json
+
+*.log
 .DS_Store

@@ -1,7 +1,0 @@
-{
-  "name": "carddav-mcp-http-gateway",
-  "private": true,
-  "dependencies": {
-    "supergateway": "4.5.0"
-  }
-}
