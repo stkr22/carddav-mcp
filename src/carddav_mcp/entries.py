@@ -47,9 +47,12 @@ def resource_name_of(href: str, client: CardDavClient, book: AddressBook) -> str
 async def list_names(client: CardDavClient, book: AddressBook) -> list[str]:
     """Return the resource name of every card in a book, without fetching one."""
     answer = await client.report(book.url, names_body())
-    return sorted(
-        name for response in answer.responses if (name := resource_name_of(response.href, client, book)) is not None
-    )
+
+    def collect() -> list[str]:
+        names = (resource_name_of(response.href, client, book) for response in answer.responses)
+        return sorted(name for name in names if name is not None)
+
+    return await asyncio.to_thread(collect)
 
 
 async def _query(client: CardDavClient, book: AddressBook, body: str) -> list[Document]:

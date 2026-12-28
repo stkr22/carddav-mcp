@@ -1,7 +1,10 @@
 import asyncio
 import gzip
+import ssl
+import subprocess
 import time
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import httpx2
 import pytest
@@ -11,6 +14,7 @@ from carddav_mcp.books import AddressBook
 from carddav_mcp.client import CardDavClient, CardDavError, ConnectionFailedError
 from carddav_mcp.discovery import Discovery
 from carddav_mcp.entries import list_cards, resource_name_of
+from carddav_mcp.errors import ConfigError
 from tests.unit.cards import vcard
 from tests.unit.fake import ORIGIN, USER, FakeCardDav, dav_error, make_config
 
@@ -96,7 +100,6 @@ async def test_a_redirect_is_not_followed_and_explained(status):
 
 async def test_the_environment_offers_neither_proxy_nor_credentials(monkeypatch):
     monkeypatch.setenv("HTTPS_PROXY", "http://proxy.example:1")
-    monkeypatch.setenv("SSL_CERT_FILE", "/nowhere")
     client = CardDavClient(make_config())
     assert client._http.trust_env is False
     assert client._http._mounts == {}
@@ -114,7 +117,8 @@ async def test_insecure_tls_is_only_used_when_it_was_asked_for(monkeypatch, inse
 
     monkeypatch.setattr(client_module.httpx2, "AsyncClient", record)
     async with connected(answering(200), insecure_tls=insecure):
-        assert seen["verify"] is not insecure
+        assert seen["verify"].verify_mode == (ssl.CERT_NONE if insecure else ssl.CERT_REQUIRED)
+        assert seen["verify"].check_hostname is not insecure
 
 
 async def test_no_cookie_is_sent_back():
@@ -311,3 +315,87 @@ async def test_one_failure_among_several_books_is_that_failure():
         registry = await Discovery(client, make_config(), print).registry()
         with pytest.raises(CardDavError, match="503"):
             await list_cards(client, registry.allowed)
+
+
+# --- What the environment and the server can get wrong ---------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def home_made(tmp_path_factory) -> Path:
+    """Make an authority and a certificate for localhost the way a how-to for home servers does."""
+    folder = tmp_path_factory.mktemp("tls")
+
+    def openssl(*arguments: str) -> None:
+        subprocess.run(["openssl", *arguments], cwd=folder, check=True, capture_output=True)  # noqa: S603, S607
+
+    # Without the extensions that Python's strict mode insists on.
+    (folder / "ca.cnf").write_text(
+        "[req]\ndistinguished_name=dn\nx509_extensions=ca\n[dn]\n[ca]\nbasicConstraints=critical,CA:TRUE\n"
+    )
+    (folder / "leaf.ext").write_text("subjectAltName=DNS:localhost\n")
+    ec = ("-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes")
+    openssl("req", "-x509", *ec, "-config", "ca.cnf", "-subj", "/CN=Home", "-keyout", "ca.key", "-out", "ca.pem")
+    openssl("req", *ec, "-config", "ca.cnf", "-subj", "/CN=localhost", "-keyout", "leaf.key", "-out", "leaf.csr")
+    openssl(
+        *("x509", "-req", "-in", "leaf.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial"),
+        *("-extfile", "leaf.ext", "-out", "leaf.pem"),
+    )
+    return folder
+
+
+@pytest.mark.parametrize(
+    ("trusted", "insecure", "works"), [(True, False, True), (False, False, False), (False, True, True)]
+)
+async def test_a_private_authority_can_be_trusted(monkeypatch, home_made, trusted, insecure, works):
+    if trusted:
+        monkeypatch.setenv("SSL_CERT_FILE", str(home_made / "ca.pem"))
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(home_made / "leaf.pem", home_made / "leaf.key")
+
+    async def answer(reader, writer):
+        await reader.readuntil(b"\r\n\r\n")
+        writer.write(b"HTTP/1.1 200 OK\r\nDAV: 1\r\nContent-Length: 0\r\n\r\n")
+        await writer.drain()
+        writer.close()
+
+    async with await asyncio.start_server(answer, "127.0.0.1", 0, ssl=context) as server:
+        url = f"https://localhost:{server.sockets[0].getsockname()[1]}"
+        client = CardDavClient(make_config(url=url, insecure_tls=insecure))
+        try:
+            if works:
+                assert (await client.options(f"{url}/"))[0]
+            else:
+                with pytest.raises(ConnectionFailedError, match="CERTIFICATE_VERIFY_FAILED"):
+                    await client.options(f"{url}/")
+        finally:
+            await client.aclose()
+
+
+def test_an_authority_that_cannot_be_read_stops_the_start(monkeypatch):
+    monkeypatch.setenv("SSL_CERT_FILE", "/nowhere/ca.pem")
+    with pytest.raises(ConfigError, match="SSL_CERT_FILE"):
+        CardDavClient(make_config())
+
+
+async def test_a_header_that_cannot_be_sent_is_not_quoted():
+    # On a real connection, because the mock takes any header.
+    async with await asyncio.start_server(lambda *_: None, "127.0.0.1", 0) as server:
+        url = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+        client = CardDavClient(make_config(url=url, username=None, password=None, token="hunter2\nx"))
+        with pytest.raises(ConnectionFailedError) as caught:
+            await client.get(f"{url}/a.vcf")
+        await client.aclose()
+    assert "hunter2" not in str(caught.value)
+
+
+async def test_the_path_is_sent_as_it_was_checked():
+    fake = FakeCardDav(scripted=lambda *_: httpx2.Response(200, text="x"))
+    async with connected(fake.transport, url=f"{ORIGIN}/a^b") as client:
+        await client.get(f"{ORIGIN}/a^b/c.vcf")
+    assert fake.requests[0].path == "/a%5Eb/c.vcf"
+
+
+async def test_an_address_that_is_too_long_is_said():
+    async with connected(answering(200)) as client:
+        with pytest.raises(ValueError, match="no address a request can be sent to"):
+            await client.get(f"{ORIGIN}/{'😀' * 8000}")

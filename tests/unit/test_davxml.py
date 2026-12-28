@@ -352,3 +352,9 @@ def test_a_namespace_declared_on_a_property_does_not_hide_its_text():
     ).responses
     assert text_of(response.props["getctag"]) == "91"
     assert text_of(response.props["displayname"]) == "Work"
+
+
+@pytest.mark.parametrize("inside", ["<a/>" * 1_000_001, "<a>" * 200 + "</a>" * 200])
+def test_a_document_cannot_cost_far_more_memory_than_its_size(inside: str):
+    with pytest.raises(DavXmlError):
+        parse_multistatus(f"<multistatus>{inside}</multistatus>", "a listing")

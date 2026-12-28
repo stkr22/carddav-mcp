@@ -220,3 +220,16 @@ def test_diagnostics_never_print_a_raw_value():
 
 def test_the_repr_shows_no_credentials():
     assert "not-a-secret" not in repr(load())
+
+
+@pytest.mark.parametrize("value", ["secret-token\n", " secret-token\r\n", "secret-token"])
+def test_the_line_break_of_a_mounted_secret_is_no_part_of_the_token(value: str):
+    config = load_config({"CARDDAV_URL": "https://dav.example.net", "CARDDAV_TOKEN": value}, lambda _: None)
+    assert config.token == "secret-token"
+
+
+@pytest.mark.parametrize("value", ["hunter2\nx", "hunter2\x00", "hunter2\u2019"])
+def test_a_token_no_header_can_carry_is_refused_without_showing_it(value: str):
+    with pytest.raises(ConfigError, match="CARDDAV_TOKEN") as caught:
+        load_config({"CARDDAV_URL": "https://dav.example.net", "CARDDAV_TOKEN": value}, lambda _: None)
+    assert "hunter2" not in str(caught.value)

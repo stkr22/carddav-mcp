@@ -158,9 +158,15 @@ def _local(name: str) -> str:
     return name.rpartition(":")[2]
 
 
+# An element takes far more memory than its tag, and all clients share this process. A real listing stays far below.
+_MAX_ELEMENTS = 1_000_000
+_MAX_DEPTH = 100
+
+
 def _read(text: str, root_name: str) -> Element | None:
     """Read a document. ``None`` when its root is another one, ``ValueError`` when it is damaged."""
     document = Element("")
+    count = 0
     open_elements = [(document, "")]
     position = 0
     while (start := text.find("<", position)) != -1:
@@ -185,6 +191,9 @@ def _read(text: str, root_name: str) -> Element | None:
                 raise ValueError("a closing tag without its opening tag")
             open_elements.pop()
             continue
+        count += 1
+        if count > _MAX_ELEMENTS or len(open_elements) > _MAX_DEPTH:
+            raise ValueError("too many elements")
         element = Element(
             _local(tag),
             {

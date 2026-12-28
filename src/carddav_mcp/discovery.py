@@ -185,15 +185,21 @@ class Discovery:
 
     async def _discover_books(self) -> AddressBookRegistry:
         principal = await self.principal()
-        found: list[AddressBook | None] = []
+        listed: list[tuple[DavResponse, str]] = []
         if principal.single_book:
             url = f"{self._client.url}/"
             responses = await self._client.propfind(url, 0, _BOOK_PROPS)
-            found += [self._to_book(response, url) for response in responses[:1]]
+            listed += [(response, url) for response in responses[:1]]
         for home in principal.homes:
             responses = await self._client.propfind(home, 1, _BOOK_PROPS)
-            found += [self._to_book(response, home) for response in responses]
-        books = _unique(sorted(filter(None, found), key=lambda book: sort_key(book.path)))
+            listed += [(response, home) for response in responses]
+
+        def collect() -> list[AddressBook]:
+            found = (self._to_book(response, home) for response, home in listed)
+            return _unique(sorted(filter(None, found), key=lambda book: sort_key(book.path)))
+
+        # How long the list is, the server decides.
+        books = await asyncio.to_thread(collect)
         registry = AddressBookRegistry(
             books[:MAX_ADDRESS_BOOKS], self._config.address_books, max(0, len(books) - MAX_ADDRESS_BOOKS)
         )

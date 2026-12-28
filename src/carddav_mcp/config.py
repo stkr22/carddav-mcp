@@ -125,11 +125,18 @@ def load_config(env: MutableMapping[str, str], warn: Callable[[str], None]) -> C
     url = env.get("CARDDAV_URL") or None
     username = env.pop("CARDDAV_USERNAME", None) or None
     password = env.pop("CARDDAV_PASSWORD", None) or None
-    token = env.pop("CARDDAV_TOKEN", None) or None
+    # A mounted secret often ends in a line break, which no header can carry.
+    token = (env.pop("CARDDAV_TOKEN", None) or "").strip(" \t\r\n") or None
 
     missing = missing_config_keys(Config(url=url, username=username, password=password, token=token))
     if missing:
         warn(missing_config_message(missing))
+
+    if token and _NOT_IN_A_HEADER.search(token):
+        raise ConfigError(
+            "CARDDAV_TOKEN contains a character that no HTTP header can carry, such as a line break or a typographic "
+            "quote. It is not shown here."
+        )
 
     elicitation = parse_elicitation(env.get("ELICITATION"))
 
@@ -202,6 +209,7 @@ def _check_url(url: str, *, allow_plaintext: bool, warn: Callable[[str], None]) 
         )
 
 
+_NOT_IN_A_HEADER = re.compile(r"[^\x20-\x7e\x80-\xff]")
 _UNENCODED = re.compile(rf'[{WS}"<>`{{|}}]|[^\x20-\x7e]')
 
 

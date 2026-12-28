@@ -7,6 +7,7 @@ accident, and ``move_contact`` is a PUT and a DELETE for this reason.
 import asyncio
 import math
 import re
+import ssl
 import time
 from base64 import b64encode
 from collections.abc import AsyncGenerator, Mapping
@@ -25,9 +26,10 @@ from carddav_mcp.davxml import (
     parse_multistatus,
     propfind_body,
 )
+from carddav_mcp.errors import ConfigError
 from carddav_mcp.sanitize import quoted, strip_invisible
 from carddav_mcp.text import strip
-from carddav_mcp.urls import parse_url
+from carddav_mcp.urls import Url, parse_url
 
 _REQUEST_TIMEOUT_SECONDS = 30
 
@@ -87,6 +89,20 @@ class WellKnown(NamedTuple):
     """The route pointed to another host. That is usually what ``CARDDAV_URL`` should have been, so it is named."""
 
 
+def _tls_context(*, verify: bool) -> ssl.SSLContext:
+    """Return the rules for certificates. ``SSL_CERT_FILE`` or ``SSL_CERT_DIR`` names a private authority."""
+    try:
+        context = httpx2.create_ssl_context(verify=verify, trust_env=True)
+    except OSError as error:
+        raise ConfigError(
+            f"the certificates that SSL_CERT_FILE or SSL_CERT_DIR names cannot be read ({type(error).__name__})."
+        ) from None
+    # The strict mode refuses most home-made authorities over a missing extension. The way around it would be
+    # CARDDAV_INSECURE_TLS, which checks nothing at all.
+    context.verify_flags &= ~ssl.VERIFY_X509_STRICT
+    return context
+
+
 class CardDavClient:
     """The client for the one configured account.
 
@@ -106,7 +122,7 @@ class CardDavClient:
             credentials = b64encode(f"{config.username}:{config.password}".encode()).decode()
             self._headers["Authorization"] = f"Basic {credentials}"
         self._http = httpx2.AsyncClient(
-            verify=not config.insecure_tls,
+            verify=_tls_context(verify=not config.insecure_tls),
             transport=transport,
             # Neither a proxy nor `~/.netrc` from the environment: the credentials go to the configured host alone.
             trust_env=False,
@@ -238,9 +254,17 @@ class CardDavClient:
         missing = missing_config_keys(self._config)
         if missing:
             raise ValueError(missing_config_message(missing))
+        target = self._checked_target(url)
+        try:
+            address = httpx2.URL(str(target))
+        except httpx2.InvalidURL:
+            raise ValueError(f"{quoted(_without_query(url))} is no address a request can be sent to.") from None
+        # Whatever ``httpx2`` makes of it, the path has to go out as it was checked.
+        if address.raw_path.decode("latin-1") != target.path + target.search:
+            raise ValueError(f"{quoted(_without_query(url))} cannot be sent as it was checked.")
         request = self._http.build_request(
             method,
-            url,
+            address,
             # As bytes, because an ETag may contain any byte from 0x80 up and has to come back unchanged.
             headers=[
                 (name.encode("ascii"), value.encode("latin-1"))
@@ -248,7 +272,6 @@ class CardDavClient:
             ],
             content=None if body is None else body.encode(),
         )
-        self._assert_target(url, request.url)
         self._assert_not_refused(method, url)
         try:
             async with asyncio.timeout(_REQUEST_TIMEOUT_SECONDS):
@@ -269,16 +292,19 @@ class CardDavClient:
                 f"the CardDAV server did not answer {method} {quoted(_without_query(url))} within "
                 f"{_REQUEST_TIMEOUT_SECONDS} seconds."
             ) from None
+        except httpx2.LocalProtocolError as error:
+            # Its text quotes the header it does not like, which may be the one with the credentials.
+            raise ConnectionFailedError("the request to the CardDAV server could not be written.") from error
         except httpx2.RequestError as error:
             raise ConnectionFailedError(
                 f"the connection to the CardDAV server failed: {quoted(str(error) or type(error).__name__)}"
             ) from error
 
-    def _assert_target(self, url: str, sent: httpx2.URL) -> None:
+    def _checked_target(self, url: str) -> Url:
         """Refuse any other target than the configured server.
 
         Every caller passes a checked URL already. This is the last place before the credentials leave, so it does not
-        rely on that, nor on ``httpx2`` sending the path as it was checked.
+        rely on that.
         """
         target = parse_url(url)
         if target.origin != self._origin or target.username or target.password:
@@ -286,8 +312,7 @@ class CardDavClient:
                 f"carddav-mcp refused to send a request to {quoted(_without_query(url))}: only the configured server "
                 f"({self._origin}) receives its credentials."
             )
-        if sent.raw_path.decode("latin-1") != target.path + target.search:
-            raise ValueError(f"{quoted(_without_query(url))} cannot be sent as it was checked.")
+        return target
 
     def _assert_not_refused(self, method: str, url: str) -> None:
         if self._refused is None:

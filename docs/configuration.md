@@ -80,6 +80,11 @@ at startup and prints the real names, because nobody looks for a missing tool in
 | `ELICITATION` | `true` | `false` replaces the approval dialog with the two-call token ([approval.md](approval.md)). Without prefix on purpose: it applies to every MCP server in the same environment. |
 | `TZ` | system | Decides what "today" is for `upcoming_dates`. |
 
+### A private certificate authority
+
+For a server with a certificate from your own authority, set `SSL_CERT_FILE` to a PEM file with that authority. It then
+replaces the ones of the system. This keeps the check that `CARDDAV_INSECURE_TLS` removes.
+
 ## Lowering protection
 
 | Variable | Default | |
