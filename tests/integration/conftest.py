@@ -26,7 +26,7 @@ from tests.session import REPLIES, Reply, Session
 USER = "integration"
 PASSWORD = "integration-not-a-secret"
 BOOKS = ("work", "private")
-FORBIDDEN = "forbidden"
+FORBIDDEN = "shared"
 """An address book that exists, but not in ``CARDDAV_ADDRESSBOOKS``."""
 ALLOWED_HOSTS = frozenset({"127.0.0.1", "::1", "localhost", "radicale", "baikal"})
 
