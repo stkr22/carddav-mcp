@@ -1,0 +1,35 @@
+# The two CardDAV servers of the integration suite, for CI and for running it outside the dev container.
+# Radicale is what most self-hosters run. Baikal is sabre/dav, the family behind many hosted services: other XML
+# prefixes, a /dav.php path prefix, its own collation rules, and `&#13;` for the line endings inside a card.
+#
+# Published on 127.0.0.1 only: the suite calls every delete there is, and must not reach or be reached by anything else.
+services:
+  radicale:
+    image: ${RADICALE_IMAGE:-docker.io/tomsquest/docker-radicale:3.8.0.0}
+    ports: ["127.0.0.1:5232:5232"]
+    volumes:
+      # The image reads /config/config. Mounted anywhere else, it runs without authentication.
+      - ./radicale/config:/config/config:ro
+      - ./radicale/users:/etc/radicale/users:ro
+    # In memory, so that every run starts empty.
+    tmpfs:
+      - /data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:5232/"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  baikal:
+    image: ${BAIKAL_IMAGE:-docker.io/ckulka/baikal:0.10.1-php8.2}
+    ports: ["127.0.0.1:8088:80"]
+    volumes:
+      - ./baikal/35-seed.sh:/docker-entrypoint.d/35-seed.sh:ro
+    tmpfs:
+      - /var/www/baikal/config
+      - /var/www/baikal/Specific
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@file_get_contents('http://127.0.0.1/') === false ? 1 : 0);"]
+      interval: 2s
+      timeout: 3s
+      retries: 45

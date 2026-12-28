@@ -1,11 +1,8 @@
 blank_issues_enabled: true
 contact_links:
-  - name: Question or discussion
-    url: https://github.com/ni-c/carddav-mcp/discussions
-    about: Setup help, "how do I…", ideas that are not yet concrete features
   - name: Security vulnerability
-    url: https://github.com/ni-c/carddav-mcp/security/advisories/new
+    url: https://github.com/stkr22/carddav-mcp/security/advisories/new
     about: Please report vulnerabilities privately, never as a public issue
   - name: Documentation
-    url: https://carddav-mcp.ni-c.de
-    about: Guides, configuration and full tool reference
+    url: https://github.com/stkr22/carddav-mcp/tree/main/docs
+    about: Configuration, tool reference and troubleshooting
