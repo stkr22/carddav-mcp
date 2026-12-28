@@ -4,6 +4,7 @@ import time
 
 import pytest
 
+from carddav_mcp.entity_id import build_entity_id
 from carddav_mcp.groups import model_for
 from tests.unit.cards import raw, vcard
 from tests.unit.fake import FakeBook, FakeCardDav
@@ -281,7 +282,8 @@ async def test_a_large_group_is_changed_in_linear_time():
     large = TEAM.replace(f"{APPLE_MEMBER}:urn:uuid:uid-ada", members)
     server = FakeCardDav(books=[FakeBook(name="work", resources={"team.vcf": large})])
     async with connect(server) as session:
-        group_id = await the_group(session)
+        # A listing would leave a group of this size out.
+        group_id = build_entity_id("/tester/work/", "team.vcf")
         started = time.perf_counter()
         text = await session.error("update_group", id=group_id, name="x", set_members=[])
         assert time.perf_counter() - started < 1.5
