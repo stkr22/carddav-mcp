@@ -2,6 +2,13 @@
 
 From the next release on, release-please writes the entries from the commit messages.
 
+## [0.4.0](https://github.com/stkr22/carddav-mcp/compare/v0.3.0...v0.4.0) (2026-12-28)
+
+
+### Features
+
+* rewrite the server in Python ([#6](https://github.com/stkr22/carddav-mcp/issues/6)) ([5ec81b1](https://github.com/stkr22/carddav-mcp/commit/5ec81b1059bb9ffae0dffd46c2804d8b2f26b1c3))
+
 ## [0.3.0] - 2026-12-22
 
 ### Fixed
