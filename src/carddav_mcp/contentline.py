@@ -252,7 +252,11 @@ def _add_param(params: dict[str, Value], name: str, value: str) -> None:
         params[name] = types
         return
     known = params[name]
-    params[name] = [*known, types] if isinstance(known, list) else [known, types]
+    # In place: a stranger may repeat the parameter a hundred thousand times.
+    if isinstance(known, list):
+        known.append(types)
+    else:
+        params[name] = [known, types]
 
 
 def _split_at(value: str, delimiter: str) -> list[str]:

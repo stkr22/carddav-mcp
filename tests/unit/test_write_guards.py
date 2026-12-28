@@ -1,5 +1,6 @@
 """A write is guarded on the wire, meets the right kind of card, and is approved for exactly what it does."""
 
+import asyncio
 import time
 from typing import Any
 
@@ -181,3 +182,39 @@ async def test_every_tool_answers_as_its_schema_declares():
             schema = schemas[name]
             assert schema
             jsonschema.validate(result.structured_content, schema)
+
+
+class PausedPut(FakeCardDav):
+    """A server that takes its time to store a card."""
+
+    @property
+    def transport(self) -> httpx2.MockTransport:
+        self.reached, self.go_on = asyncio.Event(), asyncio.Event()
+
+        async def handle(request: httpx2.Request) -> httpx2.Response:
+            if request.method == "PUT":
+                self.reached.set()
+                await self.go_on.wait()
+            return self.handle(request)
+
+        return httpx2.MockTransport(handle)
+
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+async def test_a_move_that_is_cancelled_is_still_finished(mode: str):
+    server = PausedPut(books=[FakeBook(name="work", resources={"ada.vcf": ADA}), FakeBook(name="private")])
+    async with connect(server, mode=mode) as session:
+        arguments = {"id": (await session.ids())["Ada Lovelace"], "destination": "private"}
+        token = await session.token("move_contact", **arguments)
+        moving = asyncio.create_task(session.call("move_contact", **arguments, confirm_token=token))
+        await server.reached.wait()
+        moving.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await moving
+        # Another call, so that the cancellation has arrived by then.
+        await session.call("list_groups")
+        server.go_on.set()
+        async with asyncio.timeout(5):
+            while server.names("work"):  # noqa: ASYNC110
+                await asyncio.sleep(0.01)
+        assert len(server.names("private")) == 1

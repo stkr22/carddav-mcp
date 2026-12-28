@@ -12,8 +12,10 @@ from collections.abc import Iterable
 from mcp_types import CallToolResult, ImageContent, TextContent
 
 from carddav_mcp.arguments import ById, Condition, ExportContacts, ListChanges, ListContacts, SearchContacts
+from carddav_mcp.books import AddressBook
+from carddav_mcp.client import CardDavClient
 from carddav_mcp.contentline import Card
-from carddav_mcp.davxml import SUMMARY_PROPS, sync_body, text_of
+from carddav_mcp.davxml import SUMMARY_PROPS, MultiStatus, sync_body, text_of
 from carddav_mcp.entity_id import EntityId, build_entity_id, parse_entity_id
 from carddav_mcp.entries import (
     Document,
@@ -318,6 +320,34 @@ def _has_status(status: str | None, code: int) -> bool:
     return re.search(rf"\b{code}\b", status or "", re.ASCII) is not None
 
 
+def _read_changes(
+    report: MultiStatus, client: CardDavClient, book: AddressBook, *, initial: bool
+) -> tuple[list[Data], list[str], bool]:
+    """Return what changed, the ids of what is gone, and whether the server left something out."""
+    changed: list[Data] = []
+    removed: list[str] = []
+    cut_short = False
+    for response in report.responses:
+        name = resource_name_of(response.href, client, book)
+        if name is None:
+            # 507 for the collection itself says that there is more, to be asked for with the token of this answer.
+            cut_short = cut_short or _has_status(response.status, 507)
+            continue
+        card_id = build_entity_id(book.path, name)
+        # How a sync report spells "deleted".
+        if _has_status(response.status, 404):
+            # On a first call there is nothing to forget, though Radicale lists every card it remembers deleting.
+            if not initial:
+                removed.append(card_id)
+            continue
+        etag = sanitize_short_text(text_of(response.props.get("getetag")) or "")
+        changed.append({"id": card_id, **({"etag": etag} if etag else {})})
+    # Sorted, so that an offset means the same in the next call.
+    changed.sort(key=lambda entry: sort_key(entry["id"]))
+    removed.sort(key=sort_key)
+    return changed, removed, cut_short
+
+
 @tool(
     "list_changes",
     title="What changed in an address book",
@@ -344,27 +374,9 @@ async def list_changes(call: Call, args: ListChanges) -> ToolResult:
     token = args.get("sync_token")
     report = await call.client.report(book.url, sync_body(token), depth=0)
 
-    changed: list[Data] = []
-    removed: list[str] = []
-    cut_short = False
-    for response in report.responses:
-        name = resource_name_of(response.href, call.client, book)
-        if name is None:
-            # 507 for the collection itself says that there is more, to be asked for with the token of this answer.
-            cut_short = cut_short or _has_status(response.status, 507)
-            continue
-        card_id = build_entity_id(book.path, name)
-        # How a sync report spells "deleted".
-        if _has_status(response.status, 404):
-            # On a first call there is nothing to forget, though Radicale lists every card it remembers deleting.
-            if token is not None:
-                removed.append(card_id)
-            continue
-        etag = sanitize_short_text(text_of(response.props.get("getetag")) or "")
-        changed.append({"id": card_id, **({"etag": etag} if etag else {})})
-    # Sorted, so that an offset means the same in the next call.
-    changed.sort(key=lambda entry: sort_key(entry["id"]))
-    removed.sort(key=sort_key)
+    changed, removed, cut_short = await asyncio.to_thread(
+        _read_changes, report, call.client, book, initial=token is None
+    )
 
     # One limit for both lists. What changed goes first, because a card that still exists is worth more than the id of
     # one that does not.

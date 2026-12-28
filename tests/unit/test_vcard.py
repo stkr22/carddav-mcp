@@ -247,6 +247,25 @@ def test_a_photo_made_of_padding_takes_linear_time():
     assert time.perf_counter() - started < 0.5
 
 
+def test_a_repeated_type_takes_linear_time():
+    started = time.perf_counter()
+    assert read_typed(card(f"TEL{';TYPE=a' * 100_000}:1"), "tel")
+    assert time.perf_counter() - started < 1.5
+
+
+def test_labels_are_removed_in_linear_time():
+    labelled = card(
+        *(line for n in range(10_000) for line in (f"i{n}.EMAIL:{n}@x", f"i{n}.X-ABLabel:x", f"i{n}.TEL:1"))
+    )
+    lonely = card(*(line for n in range(10_000) for line in (f"i{n}.EMAIL:{n}@x", f"i{n}.X-ABLabel:x")))
+    started = time.perf_counter()
+    write_each(labelled, "email", [])
+    write_each(lonely, "email", [])
+    assert time.perf_counter() - started < 1
+    assert len(labelled.all("x-ablabel")) == 10_000
+    assert not lonely.all("x-ablabel")
+
+
 @given(st.binary(max_size=200))
 def test_the_size_of_a_photo_is_that_of_its_bytes(data):
     info = photo_info(card(f"PHOTO;ENCODING=b:{base64.b64encode(data).decode()}"))

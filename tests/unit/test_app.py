@@ -1,6 +1,7 @@
 """The two ways in: over HTTP on a real socket, and the command itself in a process of its own."""
 
 import asyncio
+import json
 import os
 import signal
 import socket
@@ -108,6 +109,23 @@ async def test_an_open_server_refuses_foreign_web_pages():
         assert await status(Origin="http://localhost:6274") == 200
         for origin in ("https://evil.example", "http://localhost.evil.example", "null"):
             assert await status(Origin=origin) == 403, origin
+
+
+async def test_no_client_takes_a_character_of_a_card_for_the_end_of_a_line():
+    fake = FakeCardDav(
+        books=[FakeBook(name="work", resources={"a.vcf": vcard({"UID": "a", "NOTE": "x\u2028y\u2029z"})})]
+    )
+    async with serve(fake, keys=()) as url, httpx2.AsyncClient(trust_env=False) as http:
+        headers = {"Accept": "application/json, text/event-stream"}
+        opened = await http.post(f"{url}/mcp", json=INITIALIZE, headers=headers)
+        headers["Mcp-Session-Id"] = opened.headers["mcp-session-id"]
+        call = {"name": "export_contacts", "arguments": {"address_book": "work"}}
+        answer = await http.post(
+            f"{url}/mcp", json={"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": call}, headers=headers
+        )
+    (data,) = [line.removeprefix("data: ") for line in answer.text.splitlines() if "structuredContent" in line]
+    (exported,) = json.loads(data)["result"]["structuredContent"]["vcards"]
+    assert "NOTE:x\u2028y\u2029z" in exported["vcard"]
 
 
 # --- The command ------------------------------------------------------------

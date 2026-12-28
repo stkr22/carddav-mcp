@@ -1,5 +1,7 @@
 """Groups: which convention is written, who is in them, and what a change of the membership may do."""
 
+import time
+
 import pytest
 
 from carddav_mcp.groups import model_for
@@ -272,3 +274,15 @@ async def test_a_group_is_only_deleted_with_the_token():
         assert "team.vcf" in session.fake.names("work")
         await session.data("delete_group", id=group, confirm_token=token)
         assert "team.vcf" not in session.fake.names("work")
+
+
+async def test_a_large_group_is_changed_in_linear_time():
+    members = "\r\n".join(f"{APPLE_MEMBER}:urn:uuid:m{n}" for n in range(20_000))
+    large = TEAM.replace(f"{APPLE_MEMBER}:urn:uuid:uid-ada", members)
+    server = FakeCardDav(books=[FakeBook(name="work", resources={"team.vcf": large})])
+    async with connect(server) as session:
+        group_id = await the_group(session)
+        started = time.perf_counter()
+        text = await session.error("update_group", id=group_id, name="x", set_members=[])
+        assert time.perf_counter() - started < 1.5
+        assert "Removed: 20000" in text

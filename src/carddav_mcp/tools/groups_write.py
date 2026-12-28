@@ -1,11 +1,13 @@
 """The tools that change groups. They follow the convention the address book uses, see ``vcard.group_model_of``."""
 
+import asyncio
 from collections.abc import Sequence
 from typing import NamedTuple
 
 from carddav_mcp.approval import Operation
 from carddav_mcp.arguments import CreateGroup, DeleteCard, UpdateGroup
 from carddav_mcp.books import AddressBookRegistry
+from carddav_mcp.contentline import Card
 from carddav_mcp.entity_id import parse_entity_id
 from carddav_mcp.groups import MemberIndex, assert_group, duplicate_uid_note, list_groups, member_index, model_for
 from carddav_mcp.output_schema import COUNT, GROUP, NOTES, TEXT, TRUE, answer, described, untrusted
@@ -38,6 +40,22 @@ def _resolve(registry: AddressBookRegistry, index: MemberIndex, ids: Sequence[st
         if uid is not None:
             references.append(member_reference(uid))
     return _Members(references, len(ids) - len(references))
+
+
+def _membership(
+    card: Card, *, add: Sequence[str], remove: Sequence[str], replacement: Sequence[str] | None
+) -> tuple[list[str], int, int]:
+    """Return the members a change leads to, and how many it adds and removes."""
+    # A member without a UID, such as `mailto:`, keeps its reference. Left out here, any change would delete it.
+    current = [
+        reference if (uid := member_uid(reference)) is None else member_reference(uid) for reference in members_of(card)
+    ]
+    before, gone = set(current), set(remove)
+    kept = (reference for reference in current if reference not in gone)
+    after = dict.fromkeys([*kept, *add] if replacement is None else replacement)
+    added = sum(reference not in before for reference in after)
+    removed = sum(reference not in after for reference in current)
+    return list(after), added, removed
 
 
 @tool(
@@ -105,18 +123,16 @@ async def update_group(call: Call, args: UpdateGroup) -> ToolResult:
     model = assert_group(loaded.card, "update_group")
     index = await member_index(call.client, loaded.book)
 
-    # A member without a UID, such as `mailto:`, keeps its reference. Left out here, any change would delete it.
-    current = [
-        reference if (uid := member_uid(reference)) is None else member_reference(uid)
-        for reference in members_of(loaded.card)
-    ]
     add = _resolve(registry, index, args.get("add_members", ()))
     remove = _resolve(registry, index, args.get("remove_members", ()))
     wanted = _resolve(registry, index, args.get("set_members", ()))
-    kept = [reference for reference in current if reference not in remove.references]
-    after = list(dict.fromkeys(wanted.references if replaces else [*kept, *add.references]))
-    added = sum(reference not in current for reference in after)
-    removed = sum(reference not in after for reference in current)
+    after, added, removed = await asyncio.to_thread(
+        _membership,
+        loaded.card,
+        add=add.references,
+        remove=remove.references,
+        replacement=wanted.references if replaces else None,
+    )
 
     operation = Operation(
         tool="update_group",
@@ -144,7 +160,7 @@ async def update_group(call: Call, args: UpdateGroup) -> ToolResult:
     if "note" in args:
         write_text(loaded.card, "note", args["note"])
     if replaces or changes:
-        set_members(loaded.card, model, after)
+        await asyncio.to_thread(set_members, loaded.card, model, after)
     name = loaded.entity.resource_name
     etag = await replace_card(call.client, loaded.book, name, loaded.card, loaded.etag)
 
@@ -157,7 +173,7 @@ async def update_group(call: Call, args: UpdateGroup) -> ToolResult:
         )
     if index.duplicates:
         notes.append(duplicate_uid_note(index.duplicates))
-    group = shape_group(loaded.card, loaded.book, name, etag, index.targets.get)
+    group = await asyncio.to_thread(shape_group, loaded.card, loaded.book, name, etag, index.targets.get)
     return untrusted_result(with_notes({"group": group, "updated": True, "added": added, "removed": removed}, notes))
 
 

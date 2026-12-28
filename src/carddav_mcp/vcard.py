@@ -7,7 +7,7 @@ error there would not lose one field but the whole card.
 import base64
 import binascii
 import re
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Literal, Protocol
@@ -416,8 +416,11 @@ def _apply_types(prop: Property, kind: TypeInput, version: str) -> None:
     )
     types = [strip(entry).upper() for entry in (types_of(prop) if named is None else named)]
     types = [entry for entry in types if entry and entry != "PREF"]
-    if [entry.lower() for entry in types] == [entry for entry in types_of(prop) if entry != "pref"] and (
-        preferred == is_preferred(prop)
+    regraded = kind.preferred is False and "pref" in prop.params
+    if (
+        [entry.lower() for entry in types] == [entry for entry in types_of(prop) if entry != "pref"]
+        and preferred == is_preferred(prop)
+        and not regraded
     ):
         return  # Nothing new, so the line stays as it is stored.
     # 3.0 spells the preference as a type, 4.0 as a parameter of its own.
@@ -452,19 +455,19 @@ def write_each(card: Card, name: str, entries: Sequence[_Entry] | None) -> None:
             unused.remove(prop)
         _apply_types(prop, entry.kind, version)
         card.add(prop)
-    for prop in unused:
-        _remove_orphaned_label(card, prop)
+    _remove_orphaned_labels(card, unused)
 
 
-def _remove_orphaned_label(card: Card, removed: Property) -> None:
-    """Remove the label of a group whose last real property is gone."""
-    if removed.group is None:
-        return
-    in_group = [prop for prop in card.all() if prop.group == removed.group]
-    # Apple's label and address format describe another property and nothing else.
-    if all(prop.name in {"x-ablabel", "x-abadr"} for prop in in_group):
-        for label in in_group:
-            card.remove(label)
+# Apple's label and address format describe another property and nothing else.
+_LABELS = frozenset({"x-ablabel", "x-abadr"})
+
+
+def _remove_orphaned_labels(card: Card, removed: Iterable[Property]) -> None:
+    """Remove the labels of every group whose last real property is gone."""
+    orphaned = {prop.group for prop in removed} - {prop.group for prop in card.all() if prop.name not in _LABELS}
+    orphaned.discard(None)
+    if orphaned:
+        card.items = [item for item in card.items if not (isinstance(item, Property) and item.group in orphaned)]
 
 
 class Keep:

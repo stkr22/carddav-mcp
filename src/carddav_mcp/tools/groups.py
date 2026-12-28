@@ -71,7 +71,9 @@ async def get_group(call: Call, args: ById) -> ToolResult:
     loaded = await call.load(args["id"])
     assert_group(loaded.card, "get_group")
     index = await member_index(call.client, loaded.book)
-    group = shape_group(loaded.card, loaded.book, loaded.entity.resource_name, loaded.etag, index.targets.get)
+    group = await asyncio.to_thread(
+        shape_group, loaded.card, loaded.book, loaded.entity.resource_name, loaded.etag, index.targets.get
+    )
     unresolved = sum("id" not in member for member in group.get("members", ()))
     notes = [duplicate_uid_note(index.duplicates)] if index.duplicates else []
     if unresolved:

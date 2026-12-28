@@ -462,3 +462,11 @@ async def test_a_move_that_leads_nowhere_is_refused_before_anybody_is_asked():
         assert "read-only" in await session.error("move_contact", id=card_id, destination="locked")
         assert not session.prompts
         assert not session.fake.sent("PUT", "DELETE")
+
+
+async def test_a_graded_preference_is_removed_when_it_is_said_to_be_none():
+    server = holding("UID:a", "FN:Ada", "TEL;TYPE=work;PREF=2:1", version="4.0")
+    async with connect(server, reply="accept") as session:
+        (card_id,) = (await session.ids()).values()
+        await session.data("update_contact", id=card_id, phones=[{"value": "1", "preferred": False}])
+        assert "PREF" not in server.only("work")

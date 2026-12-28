@@ -4,6 +4,7 @@
 CardDAV keeps no history. No text of a card ever gets into the question, see ``approval.Operation``.
 """
 
+import asyncio
 from typing import Any, cast
 
 from carddav_mcp.approval import Operation
@@ -40,6 +41,7 @@ from carddav_mcp.write import (
     change_digest,
     create_card,
     delete_card,
+    finish,
     replace_card,
     text_digest,
 )
@@ -153,7 +155,7 @@ async def update_contact(call: Call, args: UpdateContact) -> ToolResult:
 
     if replacement is None:
         card = loaded.card
-        notes = apply_fields(card, fields)
+        notes = await asyncio.to_thread(apply_fields, card, fields)
     else:
         card = replacement
         notes = []
@@ -167,7 +169,8 @@ async def update_contact(call: Call, args: UpdateContact) -> ToolResult:
             )
     name = loaded.entity.resource_name
     etag = await replace_card(call.client, loaded.book, name, card, loaded.etag)
-    data = {"contact": shape_full(card, loaded.book, name, etag), "updated": True, "changed_fields": changed}
+    contact = await asyncio.to_thread(shape_full, card, loaded.book, name, etag)
+    data = {"contact": contact, "updated": True, "changed_fields": changed}
     return untrusted_result(with_notes(data, notes))
 
 
@@ -234,16 +237,20 @@ async def move_contact(call: Call, args: MoveContact) -> ToolResult:
     if refusal:
         return refusal
 
-    # The copy first. Two cards are a mess that a person can clean up, and none is a loss.
-    resource_name, etag = await create_card(call.client, destination, loaded.card)
-    notes = []
-    try:
-        await delete_card(call.client, loaded.book, loaded.entity.resource_name, loaded.etag)
-    except Exception as error:
-        notes.append(
-            "The copy succeeded but the original could not be removed, so the contact now exists in both address "
-            f"books. Delete the one at {sanitize_short_text(loaded.book.path)} by hand. The server said: "
-            f"{describe_error(error)}"
-        )
-    contact = shape_full(loaded.card, destination, resource_name, etag)
+    async def copy_and_delete() -> tuple[str, str | None, list[str]]:
+        # The copy first. Two cards are a mess that a person can clean up, and none is a loss.
+        resource_name, etag = await create_card(call.client, destination, loaded.card)
+        try:
+            await delete_card(call.client, loaded.book, loaded.entity.resource_name, loaded.etag)
+        except Exception as error:
+            note = (
+                "The copy succeeded but the original could not be removed, so the contact now exists in both address "
+                f"books. Delete the one at {sanitize_short_text(loaded.book.path)} by hand. The server said: "
+                f"{describe_error(error)}"
+            )
+            return resource_name, etag, [note]
+        return resource_name, etag, []
+
+    resource_name, etag, notes = await finish(copy_and_delete())
+    contact = await asyncio.to_thread(shape_full, loaded.card, destination, resource_name, etag)
     return untrusted_result(with_notes({"contact": contact, "moved": True, "previous_id": args["id"]}, notes))

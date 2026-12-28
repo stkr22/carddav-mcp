@@ -14,10 +14,12 @@ from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.applications import Starlette
+from starlette.datastructures import Headers
 from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import PlainTextResponse
 from starlette.routing import Mount, Route
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from carddav_mcp.client import CardDavClient
 from carddav_mcp.config import Config, load_config
@@ -46,6 +48,32 @@ def _say(message: str) -> None:
     print(f"carddav-mcp: {message}", file=sys.stderr, flush=True)
 
 
+class _LineSeparators:
+    """Escapes U+2028 and U+2029 in event streams.
+
+    Both are fine inside of JSON, but there are clients that end a line of the stream at them.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self._app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        escape = False
+
+        async def send_escaped(message: Message) -> None:
+            nonlocal escape
+            if message["type"] == "http.response.start":
+                escape = Headers(raw=message["headers"]).get("content-type", "").startswith("text/event-stream")
+            elif escape and message["type"] == "http.response.body":
+                # An event is sent as a whole, so no character is split over two messages.
+                body = message.get("body", b"")
+                body = body.replace(b"\xe2\x80\xa8", rb"\u2028").replace(b"\xe2\x80\xa9", rb"\u2029")
+                message = {**message, "body": body}
+            await send(message)
+
+        await self._app(scope, receive, send_escaped)
+
+
 def create_app(
     server: Server[Any], client: CardDavClient, keys: Sequence[str], warn: Callable[[str], None] = _say
 ) -> Starlette:
@@ -72,7 +100,7 @@ def create_app(
         return PlainTextResponse("ok")
 
     return Starlette(
-        routes=[Route(HEALTH_PATH, healthz), Mount("/", app=mcp_app)],
+        routes=[Route(HEALTH_PATH, healthz), Mount("/", app=_LineSeparators(mcp_app))],
         middleware=[Middleware(ApiKeyMiddleware, keys=keys, warn=warn)] if keys else [],
         lifespan=lifespan,
     )

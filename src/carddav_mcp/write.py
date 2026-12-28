@@ -4,9 +4,10 @@ A write reads first and never rebuilds. It changes the named properties on the s
 put there survives. And a field left out is not a field set to ``None``: the first stays, the second is removed.
 """
 
+import asyncio
 import hashlib
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Coroutine, Mapping, Sequence
 from typing import Any, TypedDict
 
 from carddav_mcp.books import AddressBook, resource_url
@@ -226,6 +227,29 @@ def _to_store(book: AddressBook, card: Card) -> str:
     return vcf
 
 
+_running: set[asyncio.Task[Any]] = set()
+
+
+async def finish[T](work: Coroutine[Any, Any, T]) -> T:
+    """Carry a write through to its end, even when the client cancels the call or goes away.
+
+    Whoever cancels cannot be told how far it got. A move stopped between its two halves would leave the contact in both
+    address books without a word.
+    """
+    task = asyncio.ensure_future(work)
+    # The event loop itself keeps no strong reference.
+    _running.add(task)
+    task.add_done_callback(_forget)
+    return await asyncio.shield(task)
+
+
+def _forget(task: asyncio.Task[Any]) -> None:
+    _running.discard(task)
+    if not task.cancelled():
+        # Looked at, or the event loop prints the error of a call that nobody waits for any more.
+        task.exception()
+
+
 async def create_card(client: CardDavClient, book: AddressBook, card: Card) -> tuple[str, str | None]:
     """Store a new card. Returns its resource name and its ETag.
 
@@ -236,7 +260,7 @@ async def create_card(client: CardDavClient, book: AddressBook, card: Card) -> t
     card.set_text("uid", read_text(card, "uid") or new_uid())
     vcf = _to_store(book, card)
     resource_name = resource_name_for(new_uid())
-    return resource_name, await client.create(resource_url(book, resource_name), vcf)
+    return resource_name, await finish(client.create(resource_url(book, resource_name), vcf))
 
 
 async def replace_card(
@@ -245,10 +269,10 @@ async def replace_card(
     """Replace a card, guarded by the ETag it was read with. Returns the new ETag."""
     assert_writable(book)
     guard = assert_guarded(etag)
-    return await client.replace(resource_url(book, resource_name), _to_store(book, card), guard)
+    return await finish(client.replace(resource_url(book, resource_name), _to_store(book, card), guard))
 
 
 async def delete_card(client: CardDavClient, book: AddressBook, resource_name: str, etag: str | None) -> None:
     """Delete a card, guarded by the ETag it was read with."""
     assert_writable(book)
-    await client.delete(resource_url(book, resource_name), assert_guarded(etag))
+    await finish(client.delete(resource_url(book, resource_name), assert_guarded(etag)))
