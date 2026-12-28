@@ -6,6 +6,7 @@ folded into a space would hide them.
 """
 
 import re
+import unicodedata
 
 # For use inside a character class.
 WS = "\\t\\n\\v\\f\\r \\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000\\ufeff"
@@ -31,3 +32,29 @@ def words(text: str) -> list[str]:
 def split_list(raw: str | None) -> list[str]:
     """Split a comma-separated value and drop empty entries."""
     return [entry for entry in (strip(part) for part in (raw or "").split(",")) if entry]
+
+
+# In the order the Unicode collation puts them: before every digit, which comes before every letter.
+_PUNCTUATION = {character: index for index, character in enumerate(" _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$")}
+
+
+def sort_key(text: str) -> tuple[object, ...]:
+    """Order text as a person expects it: ``Ä`` next to ``A``, and case and accents only between equal letters.
+
+    Pages of a listing depend on this order, so it must not depend on the locale the process happens to run in.
+    """
+    letters: list[tuple[int, int, str]] = []
+    accents = ""
+    for character in unicodedata.normalize("NFKD", text):
+        if unicodedata.combining(character):
+            accents += f"{len(letters):06x}{character}"
+        elif character in _PUNCTUATION:
+            letters.append((0, _PUNCTUATION[character], ""))
+        elif character.isalpha():
+            letters.append((3, 0, character.casefold()))
+        elif character.isdigit():
+            letters.append((2, 0, character))
+        else:
+            letters.append((1, 0, character))
+    # `swapcase` because lowercase goes first.
+    return letters, accents, text.swapcase()
