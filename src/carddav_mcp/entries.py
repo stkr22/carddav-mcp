@@ -9,7 +9,6 @@ from carddav_mcp.books import AddressBook, leaves_collection, resource_url
 from carddav_mcp.client import CardDavClient, CardDavError
 from carddav_mcp.contentline import Card, parse_card
 from carddav_mcp.davxml import VCardProp, multiget_body, names_body, query_body, search_body, text_of
-from carddav_mcp.errors import VCardError
 from carddav_mcp.filter import Node, matches, plan_server_filter
 from carddav_mcp.text import sort_key
 from carddav_mcp.urls import parse_url
@@ -113,7 +112,9 @@ async def load_card(client: CardDavClient, book: AddressBook, resource_name: str
 
 def by_name(entry: dict[str, Any]) -> tuple[object, ...]:
     """Order a listing. The id decides between equal names, or a page boundary would move between two calls."""
-    return sort_key(entry.get("formatted_name") or entry.get("name") or ""), sort_key(entry["id"])
+    # ``name`` is a text on a group and the parts of a name on a contact.
+    name = entry.get("formatted_name") or entry.get("name")
+    return sort_key(name if isinstance(name, str) else ""), sort_key(entry["id"])
 
 
 async def shape_each(
@@ -121,7 +122,9 @@ async def shape_each(
 ) -> tuple[list[dict[str, Any]], int]:
     """Shape every card, sorted by name, and count the ones that cannot be read.
 
-    One bad card among many is no reason to answer nothing. ``shape`` returns ``None`` to leave a card out.
+    One bad card among many is no reason to answer nothing, whatever is wrong with it: a card was written by somebody
+    else, so an error nobody thought of must not be a way to hide all the others. ``shape`` returns ``None`` to leave a
+    card out.
     """
 
     def run() -> tuple[list[dict[str, Any]], int]:
@@ -130,7 +133,7 @@ async def shape_each(
         for document in documents:
             try:
                 entry = shape(parse_card(document.vcf, "a card in the address book"), document)
-            except VCardError:
+            except Exception:
                 unreadable += 1
                 continue
             if entry is not None:
@@ -207,9 +210,8 @@ def _matching(documents: Sequence[Document], condition: Node) -> list[Document]:
     matched = []
     for document in documents:
         try:
-            card = parse_card(document.vcf, "a card in the search result")
-        except VCardError:
-            continue  # It cannot be matched. A listing counts it.
-        if matches(card, condition):
-            matched.append(document)
+            if matches(parse_card(document.vcf, "a card in the search result"), condition):
+                matched.append(document)
+        except Exception:  # noqa: S112 - it cannot be matched, and a listing counts it
+            continue
     return matched

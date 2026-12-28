@@ -186,7 +186,13 @@ def _read(text: str, root_name: str) -> Element | None:
             open_elements.pop()
             continue
         element = Element(
-            _local(tag), {_local(name): double or single for name, double, single in _ATTRIBUTE.findall(rest)}
+            _local(tag),
+            {
+                _local(name): double or single
+                for name, double, single in _ATTRIBUTE.findall(rest)
+                # sabre declares a namespace on the very property that uses it. That says nothing about its text.
+                if name.partition(":")[0] != "xmlns"
+            },
         )
         # Before the rest is read: an HTML page is no damaged DAV document but another one.
         if parent is document and element.name != root_name:

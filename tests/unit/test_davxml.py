@@ -73,6 +73,8 @@ def test_decode_text(source, expected):
             "BEGIN:VCARD\nFN:harmless&#13;&#10;EMAIL:evil@example.net\nEND:VCARD",
         ),
         ("BEGIN:VCARD\nFN:a&#10;b\nEND:VCARD", "BEGIN:VCARD\nFN:a&#10;b\nEND:VCARD"),
+        # Not even where that leaves the card unreadable. No server is known to write its line endings like this.
+        ("BEGIN:VCARD&#13;&#10;END:VCARD", "BEGIN:VCARD&#13;&#10;END:VCARD"),
         # Open-Xchange.
         ("<![CDATA[BEGIN:VCARD\nFN:Ada\nEND:VCARD]]>", "BEGIN:VCARD\nFN:Ada\nEND:VCARD"),
         ("<![CDATA[NOTE:a]]]]><![CDATA[>b]]>", "NOTE:a]]>b"),
@@ -160,6 +162,12 @@ def test_markup_in_a_card_is_text():
 
 def test_a_control_character_in_one_card_does_not_lose_the_others():
     assert one(wrap("<address-data>NOTE:a\x07b</address-data>")).card == "NOTE:a\x07b"
+
+
+def test_a_link_longer_than_any_real_one_is_left_out():
+    document = "<multistatus><response><href>/{}/x.vcf</href></response></multistatus>"
+    assert len(parse_multistatus(document.format("a" * 1000), "a report").responses) == 1
+    assert parse_multistatus(document.format("a" * 4_000_000), "a report").responses == []
 
 
 @pytest.mark.parametrize("declaration", ["<!DOCTYPE x>", '<!ENTITY x "y">', "<!doctype x>"])
@@ -331,3 +339,16 @@ def test_decoding_a_card_takes_linear_time(source):
     started = time.perf_counter()
     decode_address_data(source)
     assert time.perf_counter() - started < 0.5
+
+
+def test_a_namespace_declared_on_a_property_does_not_hide_its_text():
+    # sabre does this for every property outside of DAV: and CardDAV.
+    (response,) = parse_multistatus(
+        '<d:multistatus xmlns:d="DAV:"><d:response><d:href>/work/</d:href><d:propstat><d:prop>'
+        '<x1:getctag xmlns:x1="http://calendarserver.org/ns/">91</x1:getctag>'
+        '<displayname xmlns="DAV:">Work</displayname></d:prop>'
+        "<d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>",
+        "a listing",
+    ).responses
+    assert text_of(response.props["getctag"]) == "91"
+    assert text_of(response.props["displayname"]) == "Work"

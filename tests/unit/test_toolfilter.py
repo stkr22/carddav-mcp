@@ -3,9 +3,12 @@ import re
 import pytest
 
 from carddav_mcp.catalogue import ALL_TOOLS, ESSENTIAL_TOOLS, READ_TOOLS, WRITE_TOOLS
+from carddav_mcp.client import CardDavClient
 from carddav_mcp.config import Config
 from carddav_mcp.errors import ConfigError
+from carddav_mcp.server import create_server
 from carddav_mcp.toolfilter import describe_entry, select_tools
+from tests.unit.fake import make_config
 
 
 def select(allow: str | None = None, deny: str | None = None, *, read_only: bool = False) -> set[str]:
@@ -42,6 +45,7 @@ def test_selects():
     assert select("list_contacts, GET_CONTACT,,") == {"list_contacts", "get_contact"}
     assert select("list_*") == {"list_address_books", "list_changes", "list_contacts", "list_groups"}
     assert select("list_*", "list_changes") == {"list_address_books", "list_contacts", "list_groups"}
+    assert select("list_contacts,upcoming_dates") == {"list_contacts", "upcoming_dates"}
     assert select(deny="delete_*") == set(ALL_TOOLS) - {"delete_contact", "delete_group"}
 
 
@@ -59,6 +63,13 @@ def test_refuses_a_star_that_is_not_last(pattern: str):
 
 def test_refuses_a_list_that_leaves_nothing():
     assert "empty tool list" in refusal(deny="*")
+
+
+def test_the_server_cannot_be_built_with_an_unusable_list():
+    # Raised, because ending the process is for the entry point to do.
+    config = make_config(allow_tools="nope")
+    with pytest.raises(ConfigError, match="CARDDAV_ALLOW_TOOLS"):
+        create_server(config, CardDavClient(config), print)
 
 
 def test_a_credential_in_the_wrong_line_is_not_quoted():

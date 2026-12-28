@@ -59,9 +59,18 @@ def test_a_version_in_second_place_still_decides():
     assert read_typed(parsed, "email") == [TypedValue("ada@example.net", ["work"], preferred=False)]
 
 
-@pytest.mark.parametrize("text", ["not a card at all", raw("BEGIN:VCALENDAR", "VERSION:2.0", "END:VCALENDAR"), ""])
-def test_something_else_is_refused(text):
-    with pytest.raises(VCardError):
+@pytest.mark.parametrize(
+    ("text", "reason"),
+    [
+        ("not a card at all", None),
+        (raw("BEGIN:VCALENDAR", "VERSION:2.0", "END:VCALENDAR"), "not a VCARD"),
+        ("", None),
+        # One resource is one card. Reading the first would hide the second.
+        (raw("BEGIN:VCARD", "FN:x", "END:VCARD") * 2, None),
+    ],
+)
+def test_something_else_is_refused(text, reason):
+    with pytest.raises(VCardError, match=reason):
         parse_card(text, "a card")
 
 
@@ -360,7 +369,9 @@ def test_rev_is_written_in_a_form_every_reader_knows(version, expected):
     touch(built)
     (line,) = [line for line in built.serialize().split("\r\n") if line.startswith("REV")]
     assert re.fullmatch(expected, line)
-    assert read_text(parse_card(built.serialize(), "a card"), "rev")
+    # Readable at once as well, since the answer to a write is made from the card that was built.
+    for card_read in (built, parse_card(built.serialize(), "a card")):
+        assert re.sub("[-:]", "", read_text(card_read, "rev") or "") == line[4:]
 
 
 def test_a_resource_name_is_the_uid():

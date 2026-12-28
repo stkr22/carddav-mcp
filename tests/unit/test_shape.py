@@ -1,9 +1,12 @@
+import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
+from jsonschema import Draft202012Validator
 
 from carddav_mcp.books import AddressBook
 from carddav_mcp.contentline import parse_card
 from carddav_mcp.errors import VCardError
+from carddav_mcp.output_schema import CONTACT, FULL_CONTACT, GROUP
 from carddav_mcp.shape import fenced_text_of, shape_address_book, shape_full, shape_group, shape_summary
 from carddav_mcp.vcard import is_group
 from tests.unit.cards import card, raw
@@ -142,16 +145,41 @@ VALUES = st.text(max_size=120) | st.sampled_from(
 )
 
 
+def assert_can_be_shaped(*lines: str, version: str) -> None:
+    """Shape a card that can be read into what the schemas declare. A client may refuse any other answer."""
+    try:
+        parsed = card(*lines, version=version)
+    except VCardError:
+        return
+    shaped = [
+        (CONTACT, shape_summary(parsed, BOOK, "x.vcf", ["all"])),
+        (FULL_CONTACT, shape_full(parsed, BOOK, "x.vcf", '"1"')),
+    ]
+    if is_group(parsed):
+        shaped.append((GROUP, shape_group(parsed, BOOK, "x.vcf", '"1"')))
+    for schema, value in shaped:
+        Draft202012Validator(schema).validate(value)
+    # What the sanitiser promises, and what a schema would not notice.
+    text = "".join([*map(str, strings_in([value for _, value in shaped])), fenced_text_of(parsed)])
+    assert not any(char not in "\n\t\r" and (ord(char) < 0x20 or ord(char) == 0x7F) for char in text)
+
+
+def strings_in(value: object) -> list[str]:
+    if isinstance(value, dict):
+        return strings_in(list(value.values()))
+    if isinstance(value, list):
+        return [text for entry in value for text in strings_in(entry)]
+    return [value] if isinstance(value, str) else []
+
+
 @settings(max_examples=500)
 @given(st.lists(st.tuples(st.sampled_from(NAMES), VALUES), min_size=1, max_size=8), st.sampled_from(["3.0", "4.0"]))
 def test_every_card_that_can_be_read_can_be_shaped(lines, version):
-    try:
-        parsed = card(*(f"{name}:{value}" for name, value in lines), version=version)
-    except VCardError:
-        return
-    shaped = [shape_summary(parsed, BOOK, "x.vcf", ["all"]), shape_full(parsed, BOOK, "x.vcf", '"1"')]
-    if is_group(parsed):
-        shaped.append(shape_group(parsed, BOOK, "x.vcf", '"1"'))
-    # What the sanitiser promises, and what a schema would not notice.
-    text = str([shaped, fenced_text_of(parsed)])
-    assert not any(char != "\n" and (ord(char) < 0x20 or ord(char) == 0x7F) for char in text)
+    assert_can_be_shaped(*(f"{name}:{value}" for name, value in lines), version=version)
+
+
+@pytest.mark.parametrize("name", ["TEL", "EMAIL", "URL", "ADR", "CATEGORIES", "MEMBER"])
+@given(values=st.lists(VALUES, min_size=2, max_size=5), version=st.sampled_from(["3.0", "4.0"]))
+def test_a_repeated_property_can_be_shaped(name, values, version):
+    kind = ["KIND:group"] if name == "MEMBER" else []
+    assert_can_be_shaped("FN:x", *kind, *(f"{name}:{value}" for value in values), version=version)

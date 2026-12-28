@@ -1,3 +1,5 @@
+import re
+
 import pytest
 
 from carddav_mcp.config import (
@@ -183,6 +185,24 @@ def test_the_missing_message_names_the_variables_and_the_app_password():
     message = missing_config_message(["CARDDAV_URL"])
     assert "app-specific password" in message
     assert "CARDDAV_ADDRESSBOOKS" in message
+
+
+def test_the_missing_message_names_only_variables_that_are_read():
+    read: set[str] = set()
+
+    class Recording(dict[str, str]):
+        def get(self, key, default=None):
+            read.add(key)
+            return super().get(key, default)
+
+        def pop(self, key, default=None):
+            read.add(key)
+            return super().pop(key, default)
+
+    load_config(Recording(env()), lambda _: None)
+    named = set(re.findall(r"CARDDAV_[A-Z_]+", missing_config_message([])))
+    assert named
+    assert named <= read
 
 
 def test_diagnostics_never_print_a_raw_value():

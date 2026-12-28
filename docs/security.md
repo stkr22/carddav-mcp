@@ -92,7 +92,7 @@ CVSS 9.3), where a single crafted message nobody opened exfiltrated data during
 ordinary background processing.
 
 Those passes run over **every** field, not only the note. There are two cleaners —
-one that keeps paragraph breaks and caps at two thousand characters, one that
+one that keeps paragraph breaks and caps a note at 8,192 characters, one that
 collapses a value to a single line and caps at four hundred — and no third path with
 fewer passes. The distinction is worth writing down because it was got wrong once:
 the short fields were stripped of invisible characters and nothing else, so a

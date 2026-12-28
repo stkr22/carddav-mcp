@@ -94,7 +94,7 @@ pointed at an arbitrary host.
 Or the photo is past the half-megabyte ceiling this tool applies. `get_contact`
 reports the size without fetching anything.
 
-That ceiling is deliberately well under the one-mebibyte ceiling on reading a
+That ceiling is deliberately well under the eight-mebibyte ceiling on reading a
 card at all, and the gap is base64: an embedded photo costs a third more inside
 the card than it does as bytes. A tool ceiling set above the read ceiling is a
 tool ceiling that never fires — the read refuses first, with a message about

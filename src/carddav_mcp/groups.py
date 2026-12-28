@@ -14,7 +14,7 @@ from carddav_mcp.contentline import Card, parse_card
 from carddav_mcp.davxml import GROUP_PROPS
 from carddav_mcp.entity_id import build_entity_id
 from carddav_mcp.entries import Document, list_cards
-from carddav_mcp.errors import ToolInputError, VCardError
+from carddav_mcp.errors import ToolInputError
 from carddav_mcp.shape import MemberTarget
 from carddav_mcp.vcard import GroupModel, group_model_of, is_group, member_uid, read_text
 
@@ -38,10 +38,10 @@ async def list_groups(client: CardDavClient, books: Sequence[AddressBook]) -> tu
         for document in documents:
             try:
                 card = parse_card(document.vcf, "a card in the address book")
-            except VCardError:
+                model = group_model_of(card)
+            except Exception:  # as in ``entries.shape_each``
                 unreadable += 1
                 continue
-            model = group_model_of(card)
             if model:
                 groups.append(GroupDocument(document, card, model))
         return groups, unreadable
@@ -71,16 +71,16 @@ async def member_index(client: CardDavClient, book: AddressBook) -> MemberIndex:
         for document in documents:
             try:
                 card = parse_card(document.vcf, "a card in the address book")
-            except VCardError:
+                stored, name = read_text(card, "uid"), read_text(card, "fn")
+            except Exception:  # noqa: S112 - it stays an unresolved member, which is said
                 continue
-            stored = read_text(card, "uid")
             if stored is None:
                 continue
             uid = member_uid(stored) or stored
             if uid in index.targets:
                 index.duplicates += 1
                 continue
-            index.targets[uid] = MemberTarget(build_entity_id(book.path, document.resource_name), read_text(card, "fn"))
+            index.targets[uid] = MemberTarget(build_entity_id(book.path, document.resource_name), name)
         return index
 
     return await asyncio.to_thread(build)

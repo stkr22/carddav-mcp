@@ -29,7 +29,8 @@ def _zone() -> tuple[ZoneInfo | None, str]:
             return ZoneInfo("UTC"), "UTC"
     try:
         # What the system is set to, for the answer to say.
-        return None, os.path.realpath("/etc/localtime").partition("zoneinfo/")[2] or time.tzname[0]
+        zone = os.path.realpath("/etc/localtime").partition("zoneinfo/")[2].removeprefix("Etc/")
+        return None, zone or time.tzname[0]
     except OSError:
         return None, time.tzname[0]
 
