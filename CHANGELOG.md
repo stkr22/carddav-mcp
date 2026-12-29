@@ -2,6 +2,18 @@
 
 From the next release on, release-please writes the entries from the commit messages.
 
+## [0.4.1](https://github.com/stkr22/carddav-mcp/compare/v0.4.0...v0.4.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* read loosely written dates and properties with attributes ([#8](https://github.com/stkr22/carddav-mcp/issues/8)) ([16b0bc6](https://github.com/stkr22/carddav-mcp/commit/16b0bc613d6d82f38f26084ac79e25ad06f38a4c))
+
+
+### Documentation
+
+* rewrite the pages that still described the fork ([#9](https://github.com/stkr22/carddav-mcp/issues/9)) ([62a78d2](https://github.com/stkr22/carddav-mcp/commit/62a78d2751cde6b02814bef0b2587c1fe67e0175))
+
 ## [0.4.0](https://github.com/stkr22/carddav-mcp/compare/v0.3.0...v0.4.0) (2026-12-28)
 
 
