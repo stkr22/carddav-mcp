@@ -65,7 +65,7 @@ class Call:
 
     def limit(self, limit: int | None) -> int:
         """Return how many entries to list."""
-        return self.config.max_entries if limit is None else limit
+        return self.config.max_contacts if limit is None else limit
 
     async def load(self, entity_id: str, *, for_write: bool = False) -> LoadedCard:
         """Fetch the whole card behind an id. Every write starts here.

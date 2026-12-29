@@ -2,7 +2,6 @@
 
 import os
 import re
-from collections import UserDict
 from pathlib import Path
 from typing import Any
 
@@ -10,10 +9,10 @@ import pytest
 
 from carddav_mcp.app import PORT
 from carddav_mcp.catalogue import ALL_TOOLS, ESSENTIAL_TOOLS, READ_TOOLS, WRITE_TOOLS
-from carddav_mcp.config import DEFAULT_MAX_ENTRIES, MAX_MAX_ENTRIES, load_config
+from carddav_mcp.config import DEFAULT_MAX_ENTRIES, MAX_MAX_ENTRIES, Config, HttpAccess, variables
 from carddav_mcp.dates import MAX_WINDOW_DAYS
 from carddav_mcp.filter import MAX_FILTER_LEAVES, MAX_QUERY_TERMS
-from carddav_mcp.httpauth import HEALTH_PATH, load_api_keys
+from carddav_mcp.httpauth import HEALTH_PATH
 from tests.unit.session import connect
 
 ROOT = Path(__file__).parents[2]
@@ -99,30 +98,11 @@ async def test_the_documented_limits_are_the_ones_that_apply():
 # --- The configuration -----------------------------------------------------------------------------------------------
 
 
-class Recorder(UserDict[str, str]):
-    """An environment that remembers what it was asked for."""
-
-    def __init__(self, **values: str) -> None:
-        self.asked: set[str] = set()
-        super().__init__(values)
-
-    def __contains__(self, key: object) -> bool:
-        self.asked.add(str(key))
-        return super().__contains__(key)
-
-    def __getitem__(self, key: str) -> str:
-        self.asked.add(key)
-        return super().__getitem__(key)
-
-
 def test_every_environment_variable_is_documented_and_no_other():
-    env = Recorder(CARDDAV_URL="https://dav.example.net", MCP_API_KEYS="key")
-    load_config(env, lambda _: None)
-    load_api_keys(env, lambda _: None)
     rows = re.findall(r"^\| (`[A-Z_]+`(?:, `[A-Z_]+`)*) \|", CONFIGURATION, re.MULTILINE)
     documented = [name for row in rows for name in re.findall(r"`(\w+)`", row)]
     # Read where "today" is worked out, and not with the rest.
-    assert sorted(documented) == sorted({*env.asked, "TZ"})
+    assert sorted(documented) == sorted(variables(Config) | variables(HttpAccess) | {"TZ"})
     source = "".join(path.read_text() for path in (ROOT / "src").rglob("*.py"))
     assert {*re.findall(r"\b(?:CARDDAV|MCP)_[A-Z_]*[A-Z]\b", source)} <= {*documented}
 

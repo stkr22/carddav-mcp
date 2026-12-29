@@ -19,19 +19,7 @@ USER = "tester"
 
 def make_config(**overrides) -> Config:
     """Return a complete configuration."""
-    settings: dict[str, Any] = {
-        "url": ORIGIN,
-        "username": USER,
-        "password": "not-a-secret",
-        "token": None,
-        "address_books": (),
-        "max_entries": 100,
-        "insecure_tls": False,
-        "read_only": False,
-        "elicitation": True,
-        "allow_tools": None,
-        "deny_tools": None,
-    }
+    settings: dict[str, Any] = {"url": ORIGIN, "username": USER, "password": "not-a-secret"}
     return Config(**{**settings, **overrides})
 
 

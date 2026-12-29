@@ -39,7 +39,7 @@ async def test_an_odd_card_does_not_take_the_listing_down():
 
 async def test_the_limit_of_a_listing():
     cards = {name: vcard({"UID": name, "FN": name}) for name in "abc"}
-    async with connect(account(**cards), max_entries=2) as session:
+    async with connect(account(**cards), max_contacts=2) as session:
         assert (await session.data("list_contacts"))["count"] == 2
         assert (await session.data("list_contacts", limit=1))["count"] == 1
         assert (await session.data("list_contacts", limit=500))["count"] == 3
@@ -139,7 +139,7 @@ async def test_an_image_in_the_path_of_an_address_book_is_defused():
 
 async def test_a_secret_in_the_allowlist_is_not_repeated():
     secret = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.SflKxwRJSM"
-    async with connect(address_books=("work", secret)) as session:
+    async with connect(addressbooks=("work", secret)) as session:
         listed = await session.data("list_address_books")
         for text in (" ".join(listed["notes"]), "\n".join(session.warnings)):
             assert "redacted" in text

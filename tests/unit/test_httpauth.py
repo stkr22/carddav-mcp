@@ -7,49 +7,7 @@ from starlette.responses import PlainTextResponse
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
-from carddav_mcp.errors import ConfigError
-from carddav_mcp.httpauth import ApiKeyMiddleware, load_api_keys
-
-
-def load(**env: str) -> tuple[tuple[str, ...], str, dict[str, str]]:
-    """Return the keys, what was printed, and what is left of the environment."""
-    printed: list[str] = []
-    return load_api_keys(env, printed.append), "\n".join(printed), env
-
-
-def test_no_key_is_no_start():
-    with pytest.raises(ConfigError, match="MCP_API_KEYS is not set"):
-        load()
-    with pytest.raises(ConfigError, match="MCP_API_KEYS is not set"):
-        load(MCP_API_KEYS="")
-
-
-@pytest.mark.parametrize("value", [",", " , ,", "  ", "\n"])
-def test_a_variable_without_a_key_in_it_is_no_start(value: str):
-    # Even when open access is allowed: whoever set the variable wanted keys.
-    with pytest.raises(ConfigError, match="holds no key"):
-        load(MCP_API_KEYS=value, MCP_ALLOW_NO_AUTH="true")
-
-
-@pytest.mark.parametrize("value", ["1", "yes", "True", " true", "false"])
-def test_only_the_literal_word_opens_the_server(value: str):
-    with pytest.raises(ConfigError):
-        load(MCP_ALLOW_NO_AUTH=value)
-
-
-def test_open_access_is_said():
-    keys, printed, env = load(MCP_ALLOW_NO_AUTH="true")
-    assert keys == ()
-    assert "without authentication" in printed
-    assert not env
-
-
-def test_keys_are_trimmed_and_taken_as_they_are():
-    keys, printed, env = load(MCP_API_KEYS=" alpha-key ,--help,,*,a$b,alpha-key\n", MCP_ALLOW_NO_AUTH="true")
-    assert keys == ("alpha-key", "--help", "*", "a$b")
-    assert "4 key(s)" in printed
-    assert not any(key in printed for key in ("alpha-key", "--help", "a$b"))
-    assert not env
+from carddav_mcp.httpauth import ApiKeyMiddleware
 
 
 @pytest.fixture

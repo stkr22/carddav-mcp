@@ -29,9 +29,9 @@ def words(text: str) -> list[str]:
     return [word for word in _RUN.split(text) if word]
 
 
-def split_list(raw: str | None) -> list[str]:
+def split_list(raw: str) -> list[str]:
     """Split a comma-separated value and drop empty entries."""
-    return [entry for entry in (strip(part) for part in (raw or "").split(",")) if entry]
+    return [entry for entry in (strip(part) for part in raw.split(",")) if entry]
 
 
 # In the order the Unicode collation puts them: before every digit, which comes before every letter.

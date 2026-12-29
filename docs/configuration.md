@@ -13,8 +13,7 @@ required.
 
 ¹ Unless `CARDDAV_TOKEN` is set. Setting both is refused, because the wrong guess would log in as somebody else.
 
-Credentials are removed from the environment once read, before anything that can fail. Without them the server still
-starts and lists its tools, and every call answers with setup instructions.
+Without credentials the server still starts and lists its tools, and every call answers with setup instructions.
 
 ### Finding the URL
 
@@ -92,9 +91,8 @@ replaces the ones of the system. This keeps the check that `CARDDAV_INSECURE_TLS
 | `CARDDAV_INSECURE_TLS` | `false` | `true` accepts any certificate from the configured host, including one with the wrong name. Whoever sits on the path can then read the credentials. |
 | `CARDDAV_ALLOW_PLAINTEXT` | `false` | `true` allows `http://` to a host that is not loopback. Credentials and contacts then cross the network unencrypted. |
 
-## How switches are read
+## How values are read
 
-A switch that **lifts** a protection needs exactly `true`: `CARDDAV_INSECURE_TLS`, `CARDDAV_ALLOW_PLAINTEXT`,
-`MCP_ALLOW_NO_AUTH`. A typo leaves the protection in place. A switch that **adds** one is read tolerantly
-(`1`, `yes`, `TRUE`): `CARDDAV_READ_ONLY`. `ELICITATION` is on by default, so anything but `true` or `false` stops the
-server.
+A switch takes `true` or `false`, and also `1`/`0`, `yes`/`no` and `on`/`off`. A value that cannot be understood stops the
+server and names the variable, but never repeats the value, which may be a password in the wrong line. A variable set to
+nothing counts as not set, except for `CARDDAV_ADDRESSBOOKS`.
