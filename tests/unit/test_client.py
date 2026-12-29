@@ -8,10 +8,12 @@ from pathlib import Path
 
 import httpx2
 import pytest
+from pydantic import HttpUrl, SecretStr
 
 from carddav_mcp import client as client_module
 from carddav_mcp.books import AddressBook
 from carddav_mcp.client import CardDavClient, CardDavError, ConnectionFailedError
+from carddav_mcp.config import Config
 from carddav_mcp.discovery import Discovery
 from carddav_mcp.entries import list_cards, resource_name_of
 from carddav_mcp.errors import ConfigError
@@ -72,7 +74,7 @@ async def test_the_last_step_checks_the_target_again(url):
     [
         ({}, "Basic dGVzdGVyOm5vdC1hLXNlY3JldA=="),
         ({"username": "ä", "password": "ö:x"}, "Basic w6Q6w7Y6eA=="),
-        ({"token": "abc"}, "Bearer abc"),
+        ({"username": None, "password": None, "token": "abc"}, "Bearer abc"),
     ],
 )
 async def test_the_credentials_that_are_sent(config, expected):
@@ -344,7 +346,8 @@ async def test_a_header_that_cannot_be_sent_is_not_quoted():
     # On a real connection, because the mock takes any header.
     async with await asyncio.start_server(lambda *_: None, "127.0.0.1", 0) as server:
         url = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
-        client = CardDavClient(make_config(url=url, username=None, password=None, token="hunter2\nx"))
+        # The settings refuse such a token. This is what stands behind them.
+        client = CardDavClient(Config.model_construct(url=HttpUrl(url), token=SecretStr("hunter2\nx")))
         with pytest.raises(ConnectionFailedError) as caught:
             await client.get(f"{url}/a.vcf")
         await client.aclose()

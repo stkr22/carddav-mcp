@@ -143,7 +143,7 @@ async def test_the_address_books_are_listed_with_their_ids():
 
 
 async def test_withheld_books_and_entries_without_a_book_are_said():
-    async with connect(fake(), address_books=("work", "wrok")) as session:
+    async with connect(fake(), addressbooks=("work", "wrok")) as session:
         data = await session.data("list_address_books")
         assert (data["count"], data["withheld"]) == (1, 2)
         assert '"wrok"' in notes(data)

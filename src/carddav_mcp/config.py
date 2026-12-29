@@ -1,18 +1,30 @@
-"""Environment configuration, read once at startup.
+"""Settings from the environment, read once at startup.
 
-A switch that turns a protection on is read tolerantly, one that lifts a protection strictly: a typo must leave the
-protection in place either way.
+Whatever cannot be understood stops the server. Guessing would leave a protection off that the operator believes is on.
 """
 
+import os
 import re
-from collections.abc import Callable, MutableMapping
-from dataclasses import dataclass
+from collections.abc import Sequence
+from typing import Annotated, Any, Self
+
+from pydantic import (
+    BeforeValidator,
+    Field,
+    HttpUrl,
+    SecretStr,
+    ValidationError,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
+from pydantic_core import PydanticUseDefault
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from carddav_mcp.errors import ConfigError
-from carddav_mcp.redact import redact_unparsed_url
 from carddav_mcp.sanitize import quoted
-from carddav_mcp.text import WS, split_list, strip
-from carddav_mcp.urls import is_loopback, parse_url
+from carddav_mcp.text import WS, split_list
+from carddav_mcp.urls import is_loopback
 
 DEFAULT_MAX_ENTRIES = 100
 
@@ -20,33 +32,164 @@ DEFAULT_MAX_ENTRIES = 100
 # calendar, no time range that narrows it, so the bound has to come from here.
 MAX_MAX_ENTRIES = 500
 
+_NOT_IN_A_HEADER = re.compile(r"[^\x20-\x7e\x80-\xff]")
+_SPLIT = BeforeValidator(lambda value: split_list(value) if isinstance(value, str) else value)
 
-@dataclass(frozen=True)
-class Config:
-    """What the environment said.
+type _Names = Annotated[tuple[str, ...], NoDecode, _SPLIT]
+
+
+class Config(BaseSettings):
+    """The account, and what this server may do with it.
 
     ``url`` and the credentials may be missing: the server still starts and lists its tools, so that registries and
     inspectors can look at it, and every call answers with setup instructions.
     """
 
-    url: str | None = None
-    username: str | None = None
-    password: str | None = None
-    token: str | None = None
-    address_books: tuple[str, ...] = ()
-    """URLs, absolute paths or final path segments. Empty means every book the account can see. Never a display name:
-    whoever shares a book chooses it, it need not be unique, and it changes."""
-    max_entries: int = DEFAULT_MAX_ENTRIES
-    insecure_tls: bool = False
-    read_only: bool = False
-    elicitation: bool = True
-    """False replaces the approval dialog with the two-call token. There is no setting without any guard."""
-    allow_tools: str | None = None
-    deny_tools: str | None = None
+    # An error must not repeat a value, which may be a password in the wrong line.
+    model_config = SettingsConfigDict(env_prefix="CARDDAV_", frozen=True, hide_input_in_errors=True)
 
-    def __repr__(self) -> str:
-        """Never leak credentials through a stray log line."""
-        return f"Config(url={self.url!r}, ...)"
+    url: HttpUrl | None = None
+    username: SecretStr | None = None
+    password: SecretStr | None = None
+    token: SecretStr | None = None
+    addressbooks: Annotated[_Names, Field(min_length=1)] | None = None
+    """URLs, absolute paths or final path segments. None means every book the account can see. Never a display name:
+    whoever shares a book chooses it, it need not be unique, and it changes."""
+    max_contacts: Annotated[int, Field(ge=1, le=MAX_MAX_ENTRIES)] = DEFAULT_MAX_ENTRIES
+    read_only: bool = False
+    allow_tools: _Names = ()
+    deny_tools: _Names = ()
+    insecure_tls: bool = False
+    allow_plaintext: bool = False
+    elicitation: bool = Field(default=True, validation_alias="ELICITATION")
+    """False replaces the approval dialog with the two-call token. There is no setting without any guard."""
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def _nothing_is_unset(cls, value: Any, info: ValidationInfo) -> Any:
+        """Read a variable set to nothing as one that is not set.
+
+        Not with ``env_ignore_empty``: whoever wrote `CARDDAV_ADDRESSBOOKS=` meant to restrict something, and opening
+        every book is the one wrong answer.
+        """
+        if value == "" and info.field_name != "addressbooks":
+            raise PydanticUseDefault
+        return value
+
+    @field_validator("token", mode="before")
+    @classmethod
+    def _fits_a_header(cls, value: Any) -> Any:
+        if not isinstance(value, str):
+            return value
+        # A mounted secret often ends in a line break.
+        value = value.strip()
+        if _NOT_IN_A_HEADER.search(value):
+            raise ValueError(
+                "contains a character that no HTTP header can carry, such as a line break or a typographic quote. "
+                "It is not shown here."
+            )
+        return value
+
+    @field_validator("url")
+    @classmethod
+    def _is_only_an_address(cls, url: HttpUrl | None) -> HttpUrl | None:
+        # They would end up in logs and error messages.
+        if url and (url.username or url.password):
+            raise ValueError(
+                "must not contain credentials — use CARDDAV_USERNAME and CARDDAV_PASSWORD, or CARDDAV_TOKEN"
+            )
+        # Relative hrefs are resolved against this URL, and a query spliced into it sends every request to a wrong path.
+        if url and (url.query is not None or url.fragment is not None):
+            raise ValueError(
+                "must not carry a query string or a fragment. Give the root of the CardDAV server, e.g. "
+                "https://dav.example.net or https://host/dav.php."
+            )
+        return url
+
+    @model_validator(mode="after")
+    def _is_unambiguous_and_encrypted(self) -> Self:
+        if self.token and (self.username or self.password):
+            raise ValueError(
+                "set either CARDDAV_TOKEN or CARDDAV_USERNAME + CARDDAV_PASSWORD, not both. Which one was meant is not "
+                "knowable from here, and the wrong guess authenticates as somebody else."
+            )
+        if self.is_plaintext and not self.allow_plaintext:
+            raise ValueError(
+                "CARDDAV_URL uses plain http to a non-local host, so the credentials and every contact would be sent "
+                "unencrypted. Use https://, or set CARDDAV_ALLOW_PLAINTEXT=true if this network is trusted end to end."
+            )
+        return self
+
+    @property
+    def base_url(self) -> str:
+        """The URL without the slashes at its end. The path is part of the address, as in https://host/dav.php."""
+        return str(self.url).rstrip("/") if self.url else ""
+
+    @property
+    def is_plaintext(self) -> bool:
+        """Whether the credentials cross a network unencrypted."""
+        return self.url is not None and self.url.scheme == "http" and not is_loopback(self.url.host or "")
+
+
+class HttpAccess(BaseSettings):
+    """Who may call this server over HTTP."""
+
+    # A list of nothing but commas is not empty and still refused: whoever set it wanted keys.
+    model_config = SettingsConfigDict(env_prefix="MCP_", frozen=True, hide_input_in_errors=True, env_ignore_empty=True)
+
+    api_keys: Annotated[tuple[SecretStr, ...], NoDecode, _SPLIT, Field(min_length=1)] | None = None
+    allow_no_auth: bool = False
+
+    @model_validator(mode="after")
+    def _is_not_open_by_accident(self) -> Self:
+        if not self.api_keys and not self.allow_no_auth:
+            raise ValueError(
+                "MCP_API_KEYS is not set. Set it to one or more comma-separated bearer tokens, or set "
+                "MCP_ALLOW_NO_AUTH=true to serve without authentication."
+            )
+        return self
+
+    @property
+    def keys(self) -> tuple[str, ...]:
+        """The keys. Without any, everybody is let in."""
+        return tuple(key.get_secret_value() for key in self.api_keys or ())
+
+
+_CREDENTIALS = frozenset({"CARDDAV_USERNAME", "CARDDAV_PASSWORD", "CARDDAV_TOKEN", "MCP_API_KEYS"})
+
+
+def load_settings(*, http: bool) -> tuple[Config, HttpAccess | None]:
+    """Read the settings, or raise ``ConfigError``. Over stdio nobody but the parent process can call.
+
+    The credentials are removed from the environment either way, where every child process would inherit them.
+    """
+    try:
+        return _read(Config), _read(HttpAccess) if http else None
+    finally:
+        for name in [name for name in os.environ if name.upper() in _CREDENTIALS]:
+            del os.environ[name]
+
+
+def _read[Settings: BaseSettings](kind: type[Settings]) -> Settings:
+    try:
+        return kind()
+    except ValidationError as error:
+        problems = [
+            ": ".join([*(_variable(kind, str(part)) for part in e["loc"][:1]), e["msg"].removeprefix("Value error, ")])
+            for e in error.errors(include_url=False, include_input=False)
+        ]
+    # Outside of the handler, so that no traceback carries the original along.
+    raise ConfigError("\n".join([*problems, "Refusing to start."]))
+
+
+def _variable(kind: type[BaseSettings], field: str) -> str:
+    """Name the variable of a field. An alias is one already."""
+    return f"{kind.model_config.get('env_prefix', '')}{field}".upper() if field in kind.model_fields else field
+
+
+def variables(kind: type[BaseSettings]) -> set[str]:
+    """Name every variable that is read."""
+    return {str(field.validation_alias or _variable(kind, name)) for name, field in kind.model_fields.items()}
 
 
 def missing_config_message(missing: list[str]) -> str:
@@ -78,151 +221,31 @@ def missing_config_keys(config: Config) -> list[str]:
     return missing
 
 
-def parse_elicitation(raw: str | None) -> bool:
-    """Read ``ELICITATION``, the one switch that is on by default.
-
-    A typo would leave the dialog running while the operator believes it is off, with no way to find out, so anything
-    unknown stops the server.
-    """
-    value = strip(raw or "").lower()
-    if value in {"", "true"}:
-        return True
-    if value == "false":
-        return False
-    # Cut and escaped: this may be a password pasted into the wrong line.
-    raise ConfigError(
-        f'ELICITATION must be "true" or "false" — got "{quoted(raw or "", 40)}". Refusing to start rather than guess.'
-    )
-
-
-def _is_enabled(raw: str | None) -> bool:
-    """Read a switch that adds a protection.
-
-    ``=1`` in a compose file, ``=yes`` in a script, a trailing space from a copied line: a strict comparison answers all
-    of them with a server that quietly offers every write tool.
-    """
-    return strip(raw or "").lower() in {"1", "true", "yes"}
-
-
-def _parse_max_entries(raw: str | None) -> int:
-    text = strip(raw or "")
-    if not text:
-        return DEFAULT_MAX_ENTRIES
-    number = float(text) if re.fullmatch(r"[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?", text) else 0
-    if not 1 <= number <= MAX_MAX_ENTRIES or number != int(number):
-        raise ConfigError(
-            f'CARDDAV_MAX_CONTACTS must be an integer between 1 and {MAX_MAX_ENTRIES} — got "{quoted(raw or "", 40)}".'
-        )
-    return int(number)
-
-
-def load_config(env: MutableMapping[str, str], warn: Callable[[str], None]) -> Config:
-    """Read the configuration, or raise ``ConfigError``.
-
-    Missing credentials only warn. The credentials are removed from ``env`` before anything can fail, because a child
-    process and ``/proc/<pid>/environ`` would show them for the life of the process.
-    """
-    url = env.get("CARDDAV_URL") or None
-    username = env.pop("CARDDAV_USERNAME", None) or None
-    password = env.pop("CARDDAV_PASSWORD", None) or None
-    # A mounted secret often ends in a line break, which no header can carry.
-    token = (env.pop("CARDDAV_TOKEN", None) or "").strip(" \t\r\n") or None
-
-    missing = missing_config_keys(Config(url=url, username=username, password=password, token=token))
-    if missing:
-        warn(missing_config_message(missing))
-
-    if token and _NOT_IN_A_HEADER.search(token):
-        raise ConfigError(
-            "CARDDAV_TOKEN contains a character that no HTTP header can carry, such as a line break or a typographic "
-            "quote. It is not shown here."
-        )
-
-    elicitation = parse_elicitation(env.get("ELICITATION"))
-
-    if token and (username or password):
-        raise ConfigError(
-            "set either CARDDAV_TOKEN or CARDDAV_USERNAME + CARDDAV_PASSWORD, not both. Which one was meant is not "
-            "knowable from here, and the wrong guess authenticates as somebody else."
-        )
-
-    raw_address_books = env.get("CARDDAV_ADDRESSBOOKS")
-    # Whoever wrote `CARDDAV_ADDRESSBOOKS=` meant to restrict something. Opening every book is the one wrong answer.
-    if raw_address_books is not None and not strip(raw_address_books):
-        raise ConfigError(
-            "CARDDAV_ADDRESSBOOKS is set but empty. Remove the variable to allow every address book, or name the ones "
-            "to allow."
-        )
-    address_books = split_list(raw_address_books)
-    max_entries = _parse_max_entries(env.get("CARDDAV_MAX_CONTACTS"))
-
-    if url is not None:
-        _check_url(url, allow_plaintext=env.get("CARDDAV_ALLOW_PLAINTEXT") == "true", warn=warn)
-        _warn_about_unencoded_paths(address_books, warn)
-        # Only the slashes at the end: the path is part of the address, as in https://host/dav.php.
-        url = url.rstrip("/")
-
-    return Config(
-        url=url,
-        username=username,
-        password=password,
-        token=token,
-        address_books=tuple(address_books),
-        max_entries=max_entries,
-        insecure_tls=env.get("CARDDAV_INSECURE_TLS") == "true",
-        read_only=_is_enabled(env.get("CARDDAV_READ_ONLY")),
-        elicitation=elicitation,
-        allow_tools=env.get("CARDDAV_ALLOW_TOOLS"),
-        deny_tools=env.get("CARDDAV_DENY_TOOLS"),
-    )
-
-
-def _check_url(url: str, *, allow_plaintext: bool, warn: Callable[[str], None]) -> None:
-    try:
-        parsed = parse_url(url)
-    except ValueError:
-        # Not echoed: what does not parse may still carry a password.
-        raise ConfigError(f"CARDDAV_URL is not a valid URL: {redact_unparsed_url(url)}") from None
-    if not parsed.is_http:
-        raise ConfigError(f"CARDDAV_URL must use http:// or https:// (got {parsed.scheme}:)")
-    # They would end up in logs and error messages.
-    if parsed.username or parsed.password:
-        raise ConfigError(
-            "CARDDAV_URL must not contain credentials — use CARDDAV_USERNAME and CARDDAV_PASSWORD, or CARDDAV_TOKEN"
-        )
-    if parsed.scheme == "http" and not is_loopback(parsed.host):
-        if not allow_plaintext:
-            raise ConfigError(
-                "CARDDAV_URL uses plain http to a non-local host, so the credentials and every contact would be sent "
-                "unencrypted. Use https://, or set CARDDAV_ALLOW_PLAINTEXT=true if this network is trusted end to end. "
-                "Refusing to start."
-            )
-        warn(
-            "WARNING: CARDDAV_URL uses plain http to a non-local host — the credentials and every contact are sent "
-            "unencrypted (CARDDAV_ALLOW_PLAINTEXT=true)."
-        )
-    # Relative hrefs are resolved against this URL, and a query spliced into it sends every request to a wrong path.
-    if parsed.search or parsed.fragment:
-        raise ConfigError(
-            "CARDDAV_URL must not carry a query string or a fragment. Give the root of the CardDAV server, e.g. "
-            "https://dav.example.net or https://host/dav.php."
-        )
-
-
-_NOT_IN_A_HEADER = re.compile(r"[^\x20-\x7e\x80-\xff]")
 _UNENCODED = re.compile(rf'[{WS}"<>`{{|}}]|[^\x20-\x7e]')
 
 
-def _warn_about_unencoded_paths(entries: list[str], warn: Callable[[str], None]) -> None:
+def remarks(config: Config) -> list[str]:
+    """Say what is missing, risky or without effect, but no reason to stop."""
+    missing = missing_config_keys(config)
+    said = [missing_config_message(missing)] if missing else []
+    if config.is_plaintext:
+        said.append(
+            "WARNING: CARDDAV_URL uses plain http to a non-local host — the credentials and every contact are sent "
+            "unencrypted (CARDDAV_ALLOW_PLAINTEXT=true)."
+        )
+    return said + _unencoded_paths(config.addressbooks or ())
+
+
+def _unencoded_paths(entries: Sequence[str]) -> list[str]:
     """Point at entries that can match nothing, because the path they are compared with is percent-encoded."""
     suspect = [entry for entry in entries if entry.startswith("/") and _UNENCODED.search(entry)]
     if not suspect:
-        return
+        return []
     one = len(suspect) == 1
     # Quoted: these entries were picked because they carry characters a terminal may not show.
     names = ", ".join(f'"{quoted(entry, 80)}"' for entry in suspect)
-    warn(
+    return [
         f"CARDDAV_ADDRESSBOOKS entr{'y' if one else 'ies'} {names} contain{'s' if one else ''} characters that appear "
         "percent-encoded in an address book path, so the entry will match nothing as written. Write the path the way "
         "list_address_books prints it (e.g. %20 for a space), or use the final path segment instead."
-    )
+    ]

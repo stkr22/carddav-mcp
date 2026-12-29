@@ -1,15 +1,14 @@
-"""Who may call this server over HTTP: ``MCP_API_KEYS`` and ``MCP_ALLOW_NO_AUTH``."""
+"""Lets nobody call this server over HTTP without a key."""
 
 import hashlib
 import hmac
 import re
-from collections.abc import Callable, MutableMapping, Sequence
+from collections.abc import Callable, Sequence
 
 from starlette.datastructures import Headers
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from carddav_mcp.errors import ConfigError
 from carddav_mcp.sanitize import quoted
 
 HEALTH_PATH = "/healthz"
@@ -19,30 +18,6 @@ _UNAUTHORIZED = {
     "error": {"code": -32001, "message": "Unauthorized: a valid API key is required"},
     "id": None,
 }
-
-
-def load_api_keys(env: MutableMapping[str, str], warn: Callable[[str], None]) -> tuple[str, ...]:
-    """Read the keys, or raise ``ConfigError`` when there are none and nobody said that this is meant.
-
-    Both variables are removed from ``env``, where a child process would inherit them. A key is never printed, only how
-    many there are.
-    """
-    raw = env.pop("MCP_API_KEYS", "")
-    allow_open = env.pop("MCP_ALLOW_NO_AUTH", "")
-    if raw:
-        # A header carries no whitespace around a value, so a key cannot have any.
-        keys = tuple(dict.fromkeys(filter(None, (re.sub(r"[ \t\r\n]+", "", part) for part in raw.split(",")))))
-        if not keys:
-            raise ConfigError("MCP_API_KEYS is set but holds no key (is it only commas or spaces?). Refusing to start.")
-        warn(f"bearer authentication required on /mcp ({len(keys)} key(s)); {HEALTH_PATH} stays open.")
-        return keys
-    if allow_open == "true":
-        warn("WARNING: MCP_ALLOW_NO_AUTH=true — serving /mcp without authentication.")
-        return ()
-    raise ConfigError(
-        "MCP_API_KEYS is not set. Set it to one or more comma-separated bearer tokens, or set MCP_ALLOW_NO_AUTH=true "
-        "to serve without authentication. Refusing to start."
-    )
 
 
 def _digest(value: bytes) -> bytes:

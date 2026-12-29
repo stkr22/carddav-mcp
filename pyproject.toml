@@ -26,6 +26,7 @@ dependencies = [
     "idna~=3.22",
     "mcp~=2.4",
     "pydantic~=2.14",
+    "pydantic-settings~=2.16",
     "starlette~=1.11",
     "tzdata>=2026.1",
     "uvicorn~=0.58.0",

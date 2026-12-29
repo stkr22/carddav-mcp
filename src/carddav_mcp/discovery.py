@@ -201,7 +201,7 @@ class Discovery:
         # How long the list is, the server decides.
         books = await asyncio.to_thread(collect)
         registry = AddressBookRegistry(
-            books[:MAX_ADDRESS_BOOKS], self._config.address_books, max(0, len(books) - MAX_ADDRESS_BOOKS)
+            books[:MAX_ADDRESS_BOOKS], self._config.addressbooks or (), max(0, len(books) - MAX_ADDRESS_BOOKS)
         )
         self._check_allowlist(registry)
         self._books = (time.monotonic(), registry)

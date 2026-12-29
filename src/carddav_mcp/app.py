@@ -22,9 +22,9 @@ from starlette.routing import Mount, Route
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from carddav_mcp.client import CardDavClient
-from carddav_mcp.config import Config, load_config
+from carddav_mcp.config import Config, HttpAccess, load_settings, remarks
 from carddav_mcp.errors import ConfigError
-from carddav_mcp.httpauth import HEALTH_PATH, ApiKeyMiddleware, load_api_keys
+from carddav_mcp.httpauth import HEALTH_PATH, ApiKeyMiddleware
 from carddav_mcp.server import create_server
 
 PORT = 8000
@@ -114,14 +114,20 @@ async def _serve_stdio(server: Server[Any], client: CardDavClient) -> None:
         await client.aclose()
 
 
-def _announce(config: Config) -> None:
+def _announce(config: Config, access: HttpAccess | None) -> None:
     """Say what is unusual about this configuration. ``ELICITATION`` may come from an export for other servers."""
+    for remark in remarks(config):
+        _say(remark)
+    if access and access.keys:
+        _say(f"bearer authentication required on /mcp ({len(access.keys)} key(s)); {HEALTH_PATH} stays open.")
+    elif access:
+        _say("WARNING: MCP_ALLOW_NO_AUTH=true — serving /mcp without authentication.")
     if config.insecure_tls:
         _say("CARDDAV_INSECURE_TLS=true — TLS certificate validation is disabled for the CardDAV connection")
     if config.read_only:
         _say("CARDDAV_READ_ONLY=true — write tools are not registered")
-    if config.address_books:
-        _say(f"CARDDAV_ADDRESSBOOKS restricts this server to {len(config.address_books)} address book(s)")
+    if config.addressbooks:
+        _say(f"CARDDAV_ADDRESSBOOKS restricts this server to {len(config.addressbooks)} address book(s)")
     if not config.elicitation:
         _say("ELICITATION=false — guarded tools fall back to the two-call token")
 
@@ -137,14 +143,8 @@ def main() -> None:
     for stop in (signal.SIGTERM, signal.SIGINT):
         signal.signal(stop, lambda *_: os._exit(0))
     try:
-        config = load_config(os.environ, _say)
-        if stdio:
-            for unused in ("MCP_API_KEYS", "MCP_ALLOW_NO_AUTH"):
-                os.environ.pop(unused, None)
-            keys = ()
-        else:
-            keys = load_api_keys(os.environ, _say)
-        _announce(config)
+        config, access = load_settings(http=not stdio)
+        _announce(config, access)
         client = CardDavClient(config)
         # Everything that can be wrong shows before a client connects. The address books are not looked for: the server
         # has to start and to list its tools without a network.
@@ -153,16 +153,16 @@ def main() -> None:
         _say(str(error))
         sys.exit(1)
 
-    target = (
-        f"targeting {config.url}" if config.url else "without configuration — tools are listed but every call will fail"
-    )
-    if stdio:
+    target = "without configuration — tools are listed but every call will fail"
+    if config.url:
+        target = f"targeting {config.base_url}"
+    if access is None:
         _say(f"connected, {target}" if config.url else f"connected {target}")
         asyncio.run(_serve_stdio(server, client))
         return
     _say(f"listening on port {PORT}, {target}")
     uvicorn.run(
-        create_app(server, client, keys),
+        create_app(server, client, access.keys),
         host="0.0.0.0",  # noqa: S104 - it runs in a container
         port=PORT,
         # Standard output, and one line per health check.

@@ -185,7 +185,7 @@ async def test_an_ambiguous_allowlist_is_refused():
         own = f"<response><href>/</href><propstat><prop>{home}</prop><status>HTTP/1.1 200 OK</status></propstat>"
         return httpx2.Response(207, text=f"<multistatus>{own}</response>{books}</multistatus>")
 
-    async with discovering(FakeCardDav(scripted=scripted), address_books=("work",)) as discovery:
+    async with discovering(FakeCardDav(scripted=scripted), addressbooks=("work",)) as discovery:
         for _ in range(2):
             with pytest.raises(AllowlistError, match=f"/{USER}/a/work/, /{USER}/b/work/.*full path"):
                 await discovery.registry()
@@ -194,7 +194,7 @@ async def test_an_ambiguous_allowlist_is_refused():
 async def test_an_entry_without_a_book_is_warned_about_once():
     warnings: list[str] = []
     secret = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.SflKxwRJSM"
-    async with discovering(FakeCardDav(), warnings.append, address_books=("work", "wrok", secret)) as discovery:
+    async with discovering(FakeCardDav(), warnings.append, addressbooks=("work", "wrok", secret)) as discovery:
         await discovery.registry()
         await discovery.registry(fresh=True)
     assert len(warnings) == 1

@@ -10,7 +10,6 @@ from collections.abc import Callable
 from carddav_mcp.catalogue import ALL_TOOLS, ESSENTIAL_TOOLS, READ_TOOLS
 from carddav_mcp.config import Config
 from carddav_mcp.errors import ConfigError
-from carddav_mcp.text import split_list
 
 _ALLOW = "CARDDAV_ALLOW_TOOLS"
 _DENY = "CARDDAV_DENY_TOOLS"
@@ -46,9 +45,8 @@ def select_tools(config: Config, warn: Callable[[str], None]) -> frozenset[str]:
     """Work out which tools to offer, or raise ``ConfigError``."""
     # In read-only mode the write tools stay in the catalogue, so that naming one is answered with "suppressed".
     available = READ_TOOLS if config.read_only else ALL_TOOLS
-    # A value of nothing but blanks counts as unset: `CARDDAV_ALLOW_TOOLS=` must not mean "allow nothing".
-    allow = split_list(config.allow_tools)
-    deny = split_list(config.deny_tools)
+    allow, deny = config.allow_tools, config.deny_tools
+    # `CARDDAV_ALLOW_TOOLS=` must not mean "allow nothing".
     if not allow and not deny:
         return frozenset(available)
 

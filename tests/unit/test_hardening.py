@@ -32,7 +32,7 @@ async def test_a_card_that_claims_to_be_elsewhere_is_not_listed(href: str):
 async def test_a_withheld_address_book_is_out_of_reach_for_every_kind_of_call():
     server = holding(a=ADA)
     server.seed("private", "b.vcf", vcard({"UID": "b", "FN": "Bob"}))
-    async with connect(server, reply="accept", address_books=("work",)) as session:
+    async with connect(server, reply="accept", addressbooks=("work",)) as session:
         listed = await session.data("list_address_books")
         assert (listed["count"], listed["withheld"]) == (1, 1)
         assert [*await session.ids()] == ["Ada"]

@@ -112,15 +112,15 @@ class CardDavClient:
     def __init__(self, config: Config, transport: httpx2.AsyncBaseTransport | None = None) -> None:
         """Prepare the client. Nothing is sent, and missing credentials are only an error once something is."""
         self._config = config
-        self.url = config.url or ""
+        self.url = config.base_url
         """The configured URL without a trailing slash."""
         self._origin = parse_url(self.url).origin if self.url else ""
         self._headers = {"User-Agent": "carddav-mcp"}
         if config.token:
-            self._headers["Authorization"] = f"Bearer {config.token}"
+            self._headers["Authorization"] = f"Bearer {config.token.get_secret_value()}"
         elif config.username and config.password:
-            credentials = b64encode(f"{config.username}:{config.password}".encode()).decode()
-            self._headers["Authorization"] = f"Basic {credentials}"
+            credentials = f"{config.username.get_secret_value()}:{config.password.get_secret_value()}"
+            self._headers["Authorization"] = f"Basic {b64encode(credentials.encode()).decode()}"
         self._http = httpx2.AsyncClient(
             verify=_tls_context(verify=not config.insecure_tls),
             transport=transport,

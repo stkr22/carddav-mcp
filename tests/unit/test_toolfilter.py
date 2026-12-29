@@ -11,12 +11,12 @@ from carddav_mcp.toolfilter import describe_entry, select_tools
 from tests.unit.fake import make_config
 
 
-def select(allow: str | None = None, deny: str | None = None, *, read_only: bool = False) -> set[str]:
+def select(allow: str = "", deny: str = "", *, read_only: bool = False) -> set[str]:
     config = Config(allow_tools=allow, deny_tools=deny, read_only=read_only)
     return set(select_tools(config, lambda _: None))
 
 
-def refusal(allow: str | None = None, deny: str | None = None, *, read_only: bool = False) -> str:
+def refusal(allow: str = "", deny: str = "", *, read_only: bool = False) -> str:
     with pytest.raises(ConfigError) as caught:
         select(allow, deny, read_only=read_only)
     return str(caught.value)
