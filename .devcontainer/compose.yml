@@ -18,7 +18,7 @@ services:
 
   # The same two servers as in tests/integration/compose.yml, without published ports.
   radicale:
-    image: ${RADICALE_IMAGE:-docker.io/tomsquest/docker-radicale:3.8.0.0}
+    image: ${RADICALE_IMAGE:-docker.io/tomsquest/docker-radicale:3.9.4.0}
     volumes:
       # The image reads /config/config. Mounted anywhere else, it runs without authentication.
       - ../tests/integration/radicale/config:/config/config:ro

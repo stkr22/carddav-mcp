@@ -1,34 +1,20 @@
 # Tool reference
 
-All 18 tools: 11 read, 7 write.
-With `CARDDAV_READ_ONLY=true` the write tools are not registered at all —
-they do not appear in `tools/list`.
+All 18 tools: 11 read, 7 write. `CARDDAV_READ_ONLY`, `CARDDAV_ALLOW_TOOLS` and `CARDDAV_DENY_TOOLS` reduce them, and
+`CARDDAV_ALLOW_TOOLS=essential` offers the 6 marked **essential**
+([choosing the tools that load](configuration.md#choosing-the-tools-that-load)).
 
-All 18 are registered unless you say otherwise. `CARDDAV_ALLOW_TOOLS`
-and `CARDDAV_DENY_TOOLS` narrow the list to the ones you want, and
-`CARDDAV_ALLOW_TOOLS=essential` selects the 6 marked **essential**
-below — see [choosing the tools that load](configuration.md#choosing-the-tools-that-load).
+👤 marks a tool that asks a person first. A client without dialogs gets a `confirm_token` instead
+([Asking a person](approval.md)).
 
-👤 marks a tool that **asks a person** before it acts, through MCP
-elicitation — a dialog the model cannot answer on its behalf. Where the
-client cannot show one, it falls back to a two-call `confirm_token` bound
-to the exact target and expiring after five minutes, and says which of the
-two it was. `ELICITATION=false` takes that fallback deliberately; it never
-removes the guard. See [Asking a person](approval.md).
+## What all answers have in common
 
-Every tool declares all four MCP annotations — `readOnlyHint`,
-`destructiveHint`, `idempotentHint`, `openWorldHint`. They are a hint a
-client may ignore; the dialog is enforced here and cannot be, which is why
-the two lists are not the same one.
-
-Every tool also declares an `outputSchema` and answers in both channels at
-once — the same object as `structuredContent`, and as JSON in a text block.
-Every answer built from address book content additionally carries
-`untrusted: true` and `source: "carddav"` as **fields**, so a client can
-check rather than notice. Two tools deliberately do not: `get_server_info`
-and `list_changes` return this server's own words — protocol tokens, ids
-and counts, with no card content in them at all. A marker on everything
-would be a marker on nothing.
+- The same JSON is sent as `structuredContent` and as a text block. Every tool declares its `outputSchema`.
+- Answers with address book content carry `untrusted: true` and `source: "carddav"`. `get_server_info`, `list_changes`
+  and the delete tools have no such content, and no marker.
+- `notes` says what a caller has to know, for example that cards were skipped or that there is another page.
+- An answer has at most 400,000 bytes. If it would be larger, entries are left out, and a note says how many.
+- `types` and `preferred` of a value appear only if the card has them.
 
 ## Read tools
 
@@ -36,7 +22,8 @@ would be a marker on nothing.
 
 **List the address books** — read-only, **essential**
 
-Every address book this server may use, with the id to pass to the other tools. Always asks the server rather than answering from a cache — being current is this tool’s whole job.
+Every address book this server may use, with the `id` for the other tools. Always asks the CardDAV server. `withheld` is
+the number of books that `CARDDAV_ADDRESSBOOKS` hides.
 
 Takes no parameters.
 
@@ -44,7 +31,8 @@ Takes no parameters.
 
 **What the connected CardDAV server can do** — read-only
 
-Reports the DAV compliance tokens, which vCard versions each address book accepts, and whether the optional features this server relies on actually work here. The first thing to run when something behaves differently than expected — CardDAV implementations differ more than the specification suggests.
+What the server says about itself, and whether searching and `list_changes` really work, which is found out by trying. Run
+this first when something behaves unexpectedly.
 
 Takes no parameters.
 
@@ -52,74 +40,83 @@ Takes no parameters.
 
 **List contacts** — read-only, **essential**
 
-Contacts in one or more address books, as short summaries: name, organisation, title, email addresses, phone numbers, categories, birthday and anniversary. `include` adds urls, addresses or messaging handles. Only these properties are fetched, so this stays cheap on a large address book — get_contact returns the whole card, including whether it has a photo. Sorted by name; `offset` pages. `types` and `preferred` appear only where the card states them. `etag`, `uid`, `version`, `revised` and `photo` are left to get_contact, and `address_book` is named only when more than one book was listed.
-
-The answer carries `total`, the number of contacts before `limit` and `offset`, and a note naming the `offset` of the next page when it was cut short.
+Short entries, sorted by name: name, organisation, title, email addresses, phone numbers, categories, birthday and
+anniversary. Only these are fetched, so it stays cheap in a large address book. `total` is the number of all contacts.
+`address_book` is only named when more than one book was listed.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `address_books` | string[] | no | Which address books to look in. Leave it out for every address book this server may see. |
-| `limit` | integer | no | How many entries to return. Defaults to CARDDAV_MAX_CONTACTS, at most 500. |
-| `offset` | integer | no | Entries to skip, for the next page. Results are sorted by name, so offset=limit continues where the previous call stopped. |
-| `include` | `"urls"` \| `"addresses"` \| `"impp"` \| `"all"`[] | no | Extra properties per contact, which cost context. Names, organisation, title, emails, phones, categories, birthday and anniversary are always there. get_contact has the rest. |
-| `include_groups` | boolean | no | Include group cards in the listing. Off by default: a group is a vCard like any other, and mixing them into a contact list is usually not what was meant. list_groups reads them properly. |
+| `address_books` | string[] | no | Address books to look in. All of them by default. |
+| `limit` | integer | no | Entries to return. Default `CARDDAV_MAX_CONTACTS`, at most 500. |
+| `offset` | integer | no | Entries to skip. A note in the answer names the value for the next page. |
+| `include` | (`"urls"` \| `"addresses"` \| `"impp"` \| `"all"`)[] | no | Further properties for each contact. `impp` is messaging. |
+| `include_groups` | boolean | no | Also list group cards. Off by default, and a note says how many there are. `list_groups` reads them properly. |
 
 ### `get_contact`
 
 **Read one contact in full** — read-only, **essential**
 
-The complete card behind an id: every address, every phone number, the note, the birthday, and the names of any properties this server does not model. The free text comes back inside a fence marking it as somebody else’s writing.
+The whole card, including addresses, note and photo details. `other_properties` names what this server does not read. The
+free text comes in a separate block that is marked as foreign, and `security` names suspicious patterns in it.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `id` | string | yes | An id from list_contacts, search_contacts, list_groups or list_changes. |
+| `id` | string | yes | The id of the contact. |
 
 ### `search_contacts`
 
 **Find contacts** — read-only, **essential**
 
-Finds contacts. Two ways to say what you want, usable together.
+Needs `query`, `where` or both.
 
-`query` is plain words. Every word must appear somewhere in `fields` (a name, organisation, email address or phone number by default), so "laura meier" finds a card stored as "Meier Laura". Matching is case-insensitive and ignores invisible characters.
+**`query`** is for words. Every word must occur in one of the `fields`, so "laura meier" also finds "Meier Laura". Upper and
+lower case don't matter.
 
-`where` is exact conditions on named vCard properties — `BDAY`, `URL`, `TITLE`, `NOTE` and every other property the server names. A contact matches when **all** of `all` match, **at least one** of `any` matches and **none** of `none` match. Each condition is `{field, op, value}`; `op` is `contains`, `equals`, `starts_with`, `ends_with`, `exists` or `missing` (the last two take no value).
+**`where`** is for exact conditions `{field, op, value}` in up to three groups: **all** must match, at least one of **any**,
+and **none** must not. `op` is `contains`, `equals`, `starts_with`, `ends_with`, `exists` or `missing`. The last two take no
+`value`.
 
 ```json
 { "where": { "all": [{ "field": "TITLE", "op": "contains", "value": "lead" }],
              "none": [{ "field": "URL", "op": "exists" }] } }
 ```
 
-A date is compared as digits, so `{"field": "BDAY", "op": "contains", "value": "0415"}` finds 15 April whether the card says `19900415`, `1990-04-15`, `--0415` or `--04-15`. A match starts at the year, the month or the day, so `1204` does not find April 2012. For "who has a birthday soon", use `upcoming_dates` instead.
+- **Dates** are compared as digits, however the card writes them: `{"field": "BDAY", "op": "contains", "value": "0415"}`
+  finds every 15 April. A match starts at the year, the month or the day, so `1204` does not find April 2012. For birthdays
+  in the near future, use `upcoming_dates`.
+- **Phone numbers** as well: `01701234567` finds `+49 170 123-4567`.
 
-A `TEL` value written like a phone number is compared digit by digit, so `01701234567` finds `+49 170 123-4567`.
+The CardDAV server filters as far as it can, and every result is checked again here. `matched_with` says who did the work:
 
-What CardDAV can express is sent to the server — one request per address book, with `allof` or `anyof`, `is-not-defined` and the match type. What it cannot (a negation, a date or phone number comparison, an AND of ORs) is finished here, and the whole result is checked again either way, because some servers filter only partially. `matched_with` says which happened:
+- `server-filter`: the server did all of it.
+- `server-prefilter`: the server narrowed it down, and the rest was done here.
+- `client-filter`: every card was fetched and compared here. This is slow in a large address book.
 
-- `server-filter` — the server did exactly what was asked.
-- `server-prefilter` — the server narrowed the request to a superset and the rest was finished here.
-- `client-filter` — nothing could be narrowed (or the server cannot filter), so every card was fetched and matched here.
-
-Results are sorted by name; `total` is the number that matched before `limit` and `offset`.
+Results are sorted by name. `total` is the number of all matches.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `query` | string | no | Words to look for, matched case-insensitively. Every word must match somewhere in `fields`. Up to 8 words. |
-| `fields` | vCard property[] | no | Which vCard properties `query` is matched against. Defaults to FN, NICKNAME, EMAIL, TEL and ORG — the fields somebody searches by. |
-| `where` | object | no | `{all?, any?, none?}`, each a list of up to 20 conditions in total. See above. |
-| `address_books` | string[] | no | Which address books to look in. Leave it out for every address book this server may see. |
-| `limit` | integer | no | How many entries to return. Defaults to CARDDAV_MAX_CONTACTS, at most 500. |
-| `offset` | integer | no | Entries to skip, for the next page. |
-| `include` | `"urls"` \| `"addresses"` \| `"impp"` \| `"all"`[] | no | Extra properties per contact. |
+| `query` | string | no | Words to look for. Up to 8 words. |
+| `fields` | string[] | no | vCard properties that `query` looks in. Default `FN`, `NICKNAME`, `EMAIL`, `TEL` and `ORG`. |
+| `where` | object | no | `{all?, any?, none?}`, each a list of conditions, up to 20 conditions in total. |
+| `address_books` | string[] | no | Address books to look in. All of them by default. |
+| `limit` | integer | no | Entries to return. Default `CARDDAV_MAX_CONTACTS`, at most 500. |
+| `offset` | integer | no | Entries to skip. A note in the answer names the value for the next page. |
+| `include` | (`"urls"` \| `"addresses"` \| `"impp"` \| `"all"`)[] | no | Further properties for each contact. `impp` is messaging. |
 
-At least one of `query` and `where` is required.
+`fields` and `field` accept `UID`, `FN`, `N`, `NICKNAME`, `EMAIL`, `TEL`, `ORG`, `TITLE`, `ROLE`, `ADR`, `NOTE`,
+`CATEGORIES`, `BDAY`, `ANNIVERSARY`, `URL`, `IMPP`, `REV`, `VERSION`, `KIND`, `MEMBER`, `X-ADDRESSBOOKSERVER-KIND` and
+`X-ADDRESSBOOKSERVER-MEMBER`.
 
 ### `upcoming_dates`
 
 **Upcoming birthdays and anniversaries** — read-only
 
-Birthdays and anniversaries that fall inside a window of days, sorted by date, with the age or the number of years where the card states a year. It does the calendar arithmetic, because CardDAV has no date filter and a model gets "the next 7 days across a month end" wrong: month and year ends are handled, and 29 February is observed on 28 February in a year without one, with `shifted_from: "02-29"` saying so.
+Birthdays and anniversaries in a range of days, sorted by date, with the age if the card has a year. "Today" depends on the
+time zone (`TZ`), which the answer names.
 
-`days` counts calendar days starting at `from`, so `days: 1` is that one day and `days: 7` is the coming week. "Today" is read in the server's own time zone (`TZ`), which the answer names. A year of 1604 or 0 is a placeholder some clients write for "no year" and is not reported as one.
+A year of 1604 or 0 means "no year". In a year without 29 February, such a birthday is reported on the 28th, with
+`shifted_from: "02-29"`.
 
 Only cards that have the date at all are fetched from the server; the rest is computed here.
 
@@ -127,200 +124,222 @@ A date without leading zeros (`1990-4-5`) is read as the day it means. A card wh
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `from` | string | no | First day: "today" (the default) or YYYY-MM-DD. |
-| `days` | integer | no | Calendar days in the window, counting `from` itself. Default 7, at most 366. |
-| `to` | string | no | Last day, YYYY-MM-DD, instead of `days`. |
-| `kinds` | `"birthday"` \| `"anniversary"`[] | no | Both, by default. |
-| `address_books` | string[] | no | Which address books to look in. |
-| `limit` | integer | no | How many events to return. |
-| `offset` | integer | no | Events to skip, for the next page. |
+| `from` | string | no | First day: `"today"` (the default) or `YYYY-MM-DD`. |
+| `days` | integer | no | Length of the range, including `from`. Default 7, at most 366. |
+| `to` | string | no | Last day, `YYYY-MM-DD`. Instead of `days`. |
+| `kinds` | (`"birthday"` \| `"anniversary"`)[] | no | Both by default. |
+| `address_books` | string[] | no | Address books to look in. All of them by default. |
+| `limit` | integer | no | Entries to return. Default `CARDDAV_MAX_CONTACTS`, at most 500. |
+| `offset` | integer | no | Entries to skip. A note in the answer names the value for the next page. |
 
 ### `get_contact_photo`
 
 **Fetch a contact’s photo** — read-only
 
-Returns the photo stored on a card as an image. Only a photo embedded in the card itself — one stored as a link is reported by get_contact and never fetched, because that address was chosen by whoever wrote the card. The media type is decided from the bytes, never from what the card claims: JPEG, PNG, GIF and WebP are handed over, and bytes that are none of those are refused with a sentence rather than delivered under a generic label.
+The photo as an image, if it is embedded in the card, is a JPEG, PNG, GIF or WebP and has at most 512 KiB. The type is
+determined from the bytes. A photo stored as a link is never fetched.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `id` | string | yes | An id from list_contacts, search_contacts, list_groups or list_changes. |
+| `id` | string | yes | The id of the contact. |
 
 ### `export_contacts`
 
 **Export contacts as vCard text** — read-only
 
-The raw vCard text of one or more contacts, exactly as stored. The only way to see a property this server does not model, and the only way to take a backup of an address book from here.
+The cards exactly as stored, for a backup or for properties that `get_contact` does not show. Needs either `ids` or
+`address_book`.
 
-This is the one tool whose two channels differ on purpose. `structuredContent` carries the cards byte for byte — that is the backup. The text block is a rendering of the same cards for reading, inside the nonce fence with every line datamarked: invisible characters are removed and markdown image markers are broken there, so a `NOTE` carrying `![…](https://…)` cannot make a client fetch a URL when it renders the answer. The first line of the text block says so. Injection shapes found in the exported cards are reported as a warning above the fence.
+Here the two forms of the answer differ. `structuredContent` has the exact cards. The text block is meant for reading: it is
+cleaned and marked as foreign, and names suspicious patterns.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `ids` | string[] | no | Specific contacts. Leave out to export a whole book. |
-| `address_book` | string | no | Export every card in this address book. |
-| `limit` | integer | no | How many entries to return. Defaults to CARDDAV_MAX_CONTACTS, at most 500. |
-| `offset` | integer | no | Entries to skip, for the next page. A book larger than one answer is exported page by page, and a card too large for any answer is named with the offset that continues after it. |
+| `ids` | string[] | no | Up to 100 contacts. |
+| `address_book` | string | no | Export every card of this address book, page by page. |
+| `limit` | integer | no | Entries to return. Default `CARDDAV_MAX_CONTACTS`, at most 500. |
+| `offset` | integer | no | Entries to skip. A note in the answer names the value for the next page. |
 
 ### `list_changes`
 
 **What changed in an address book** — read-only
 
-Cards created, changed or deleted since a sync token, using RFC 6578. list_address_books reports the current sync_token: keep it, and pass it here later. Not every server implements this — get_server_info reports whether this one does.
+Which cards were created, changed or deleted since a `sync_token` (RFC 6578). `list_address_books` returns the current token
+of each book. Not every server supports this, and `get_server_info` says whether yours does.
+
+If there are several pages, read all of them with the same arguments, and then continue with the `sync_token` of the first.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `address_book` | string | yes | An address book id from list_address_books — its collection path. A full URL or the final path segment work too. |
-| `sync_token` | string | no | The token from a previous call. Left out, this returns the current token and lists every card, which is the initial sync. |
-| `limit` | integer | no | How many entries to return. Defaults to CARDDAV_MAX_CONTACTS, at most 500. |
-| `offset` | integer | no | Entries to skip, for the next page. Keep the sync_token of the first page, and use it only once every page is read. |
+| `address_book` | string | yes | The `id` from `list_address_books`. A full URL or the last path segment works too. |
+| `sync_token` | string | no | The token of an earlier answer. Without it, every card is listed as changed. |
+| `limit` | integer | no | Entries to return. Default `CARDDAV_MAX_CONTACTS`, at most 500. |
+| `offset` | integer | no | Entries to skip. A note in the answer names the value for the next page. |
 
 ### `list_groups`
 
 **List contact groups** — read-only
 
-Groups in one or more address books, with how many members each has. The members themselves are not resolved here — that is one extra request per book, and get_group is where a caller has said they want the names.
+The groups with their number of members, both vCard 4 (`KIND:group`) and Apple's (`X-ADDRESSBOOKSERVER-KIND`). `model` says
+which kind it is.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `address_books` | string[] | no | Which address books to look in. Leave it out for every address book this server may see. |
-| `limit` | integer | no | How many entries to return. Defaults to CARDDAV_MAX_CONTACTS, at most 500. |
-| `offset` | integer | no | Groups to skip, for the next page. |
+| `address_books` | string[] | no | Address books to look in. All of them by default. |
+| `limit` | integer | no | Entries to return. Default `CARDDAV_MAX_CONTACTS`, at most 500. |
+| `offset` | integer | no | Entries to skip. A note in the answer names the value for the next page. |
 
 ### `get_group`
 
 **Read one group, with its members** — read-only
 
-A group card and the contacts in it, resolved to names and ids where the members live in the same address book. A member this server cannot resolve is still reported, as the reference the card holds.
+The group and its members with name and id. `unresolved` counts members that are not in the same address book, for example
+because the contact was deleted. They are listed with the reference from the card.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `id` | string | yes | An id from list_contacts, search_contacts, list_groups or list_changes. |
+| `id` | string | yes | The id of the group. |
 
 ## Write tools
+
+The contact tools refuse groups and the group tools refuse contacts, before anybody is asked. A card that was changed
+elsewhere in the meantime is not overwritten or deleted, and the call ends with an error.
+
+### Types
+
+- **Value:** `{value, type?, types?, preferred?}`, for example `{"value": "ada@example.net", "type": "work"}`.
+- **Address:** `{street?, locality?, region?, postal_code?, country?, po_box?, extended?, type?, types?, preferred?}`.
+  `locality` is the city.
+- **Date:** `{month, day, year?}`. Leave out a year you don't know.
 
 ### `create_contact`
 
 **Add a contact** — write, **essential**
 
-Adds a card to an address book. The UID and the file name are generated here. The vCard version follows what the address book accepts — 3.0 unless it says otherwise, because that is what phones and desktop clients read completely.
+Adds a card. The server chooses its UID and file name. The vCard version is one the address book accepts, preferably 3.0,
+which most clients understand completely.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `address_book` | string | yes | An address book id from list_address_books — its collection path. A full URL or the final path segment work too. |
-| `formatted_name` | unknown | no | FN, the display name. Derived from the name parts when left out on create. Null removes it, which no valid card may be without. |
-| `given_name` | unknown | no |  |
-| `family_name` | unknown | no |  |
-| `additional_names` | unknown | no |  |
-| `name_prefix` | unknown | no | Dr, Prof. |
-| `name_suffix` | unknown | no | Jr, PhD. |
-| `nickname` | unknown | no |  |
-| `organization` | unknown | no |  |
-| `department` | unknown | no |  |
-| `title` | unknown | no | Job title. |
-| `role` | unknown | no |  |
-| `emails` | unknown | no |  |
-| `phones` | unknown | no |  |
-| `urls` | unknown | no |  |
-| `instant_messaging` | unknown | no |  |
-| `addresses` | unknown | no |  |
-| `birthday` | unknown | no |  |
-| `anniversary` | unknown | no |  |
-| `note` | unknown | no |  |
-| `categories` | unknown | no |  |
-| `raw_vcard` | string | no | A complete vCard to store as-is, instead of the fields above. For properties this server does not model. |
+| `address_book` | string | yes | The `id` from `list_address_books`. A full URL or the last path segment works too. |
+| `formatted_name` | string \| null | no | The name that clients display (`FN`). A new contact gets it from the name parts if it is left out. A card needs one, so `null` is of no use here. |
+| `given_name` | string \| null | no | First name. |
+| `family_name` | string \| null | no | Last name. |
+| `additional_names` | string \| null | no | Middle names. |
+| `name_prefix` | string \| null | no | Dr, Prof. |
+| `name_suffix` | string \| null | no | Jr, PhD. |
+| `nickname` | string \| null | no | Nickname. |
+| `organization` | string \| null | no | Company or organisation. |
+| `department` | string \| null | no | Department in the organisation. |
+| `title` | string \| null | no | Job title. |
+| `role` | string \| null | no | Role or function. |
+| `emails` | Value[] \| null | no | Email addresses, up to 50. |
+| `phones` | Value[] \| null | no | Phone numbers, up to 50. |
+| `urls` | Value[] \| null | no | Web addresses, up to 50. |
+| `instant_messaging` | Value[] \| null | no | Messaging addresses, up to 50. |
+| `addresses` | Address[] \| null | no | Postal addresses, up to 20. |
+| `birthday` | Date \| null | no | Birthday. |
+| `anniversary` | Date \| null | no | Wedding or other anniversary. |
+| `note` | string \| null | no | Free text, up to 8,192 characters. May have several lines. |
+| `categories` | string[] \| null | no | Tags, up to 50. |
+| `raw_vcard` | string | no | A complete vCard, stored as it is. Instead of the fields above, for properties they do not cover. |
 
 ### `update_contact` 👤
 
 **Change a contact** — write, destructive, **essential**
 
-Changes the fields named and leaves everything else exactly as it was — including properties this server does not model. Guarded by the card’s ETag, so a change made elsewhere in the meantime is refused rather than overwritten. A CardDAV server keeps no version history, so a person is asked first.
+Changes only the fields that are given. `null` removes one, and everything else on the card stays as it is.
 
-A list (`emails`, `phones`, `urls`, `instant_messaging`, `addresses`) replaces the stored one. An entry whose value is already on the card keeps its types and label; `type`, `types` and `preferred` change them.
+A list replaces the stored list, so pass all entries that are to remain. An entry whose `value` is already on the card
+keeps its types and label, unless `type`, `types` or `preferred` change them.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `id` | string | yes | An id from list_contacts, search_contacts, list_groups or list_changes. |
-| `formatted_name` | unknown | no | FN, the display name. Derived from the name parts when left out on create. Null removes it, which no valid card may be without. |
-| `given_name` | unknown | no |  |
-| `family_name` | unknown | no |  |
-| `additional_names` | unknown | no |  |
-| `name_prefix` | unknown | no | Dr, Prof. |
-| `name_suffix` | unknown | no | Jr, PhD. |
-| `nickname` | unknown | no |  |
-| `organization` | unknown | no |  |
-| `department` | unknown | no |  |
-| `title` | unknown | no | Job title. |
-| `role` | unknown | no |  |
-| `emails` | unknown | no |  |
-| `phones` | unknown | no |  |
-| `urls` | unknown | no |  |
-| `instant_messaging` | unknown | no |  |
-| `addresses` | unknown | no |  |
-| `birthday` | unknown | no |  |
-| `anniversary` | unknown | no |  |
-| `note` | unknown | no |  |
-| `categories` | unknown | no |  |
-| `raw_vcard` | string | no | Replace the whole card with this one. Unlike the named fields, this does not merge — anything not in it is gone. |
-| `confirm_token` | string | no | Only for a client that cannot show a dialog: the token from this tool’s own previous refusal, quoted back to confirm. |
+| `id` | string | yes | The id of the contact. |
+| `formatted_name` | string \| null | no | The name that clients display (`FN`). A new contact gets it from the name parts if it is left out. A card needs one, so `null` is of no use here. |
+| `given_name` | string \| null | no | First name. |
+| `family_name` | string \| null | no | Last name. |
+| `additional_names` | string \| null | no | Middle names. |
+| `name_prefix` | string \| null | no | Dr, Prof. |
+| `name_suffix` | string \| null | no | Jr, PhD. |
+| `nickname` | string \| null | no | Nickname. |
+| `organization` | string \| null | no | Company or organisation. |
+| `department` | string \| null | no | Department in the organisation. |
+| `title` | string \| null | no | Job title. |
+| `role` | string \| null | no | Role or function. |
+| `emails` | Value[] \| null | no | Email addresses, up to 50. |
+| `phones` | Value[] \| null | no | Phone numbers, up to 50. |
+| `urls` | Value[] \| null | no | Web addresses, up to 50. |
+| `instant_messaging` | Value[] \| null | no | Messaging addresses, up to 50. |
+| `addresses` | Address[] \| null | no | Postal addresses, up to 20. |
+| `birthday` | Date \| null | no | Birthday. |
+| `anniversary` | Date \| null | no | Wedding or other anniversary. |
+| `note` | string \| null | no | Free text, up to 8,192 characters. May have several lines. |
+| `categories` | string[] \| null | no | Tags, up to 50. |
+| `raw_vcard` | string | no | A complete vCard that replaces the card. What is not in it is lost, but the stored UID is kept. |
+| `confirm_token` | string | no | Only for clients without dialogs: the token from the refusal of the same call. |
 
 ### `delete_contact` 👤
 
 **Delete a contact** — write, destructive
 
-Removes a card. Cannot be undone — a CardDAV server has no trash and no version history. Guarded by the card’s ETag, so a card changed since it was read is refused rather than deleted blind. A group card is refused, before anybody is asked: `delete_group` is the tool for that, and the two stay separable in `CARDDAV_DENY_TOOLS` only because this one cannot reach a group.
+Deletes a card. This cannot be undone.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `id` | string | yes | An id from list_contacts, search_contacts, list_groups or list_changes. |
-| `confirm_token` | string | no | Only for a client that cannot show a dialog: the token from this tool’s own previous refusal, quoted back to confirm. |
+| `id` | string | yes | The id of the contact. |
+| `confirm_token` | string | no | Only for clients without dialogs: the token from the refusal of the same call. |
 
 ### `move_contact` 👤
 
 **Move a contact to another address book** — write, destructive
 
-Copies a card into another address book and removes it from the first. The id changes, because an id names a card in a collection, and a group in the first book no longer finds the contact. There is no transaction behind this: the original is removed only after the server accepted the copy.
+Copies the card and then deletes the original. If that fails, the contact exists twice, and a note says so. The contact gets
+a new id, and groups in the old address book no longer find it.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `id` | string | yes | An id from list_contacts, search_contacts, list_groups or list_changes. |
-| `destination` | string | yes | The address book to move the card into. |
-| `confirm_token` | string | no | Only for a client that cannot show a dialog: the token from this tool’s own previous refusal, quoted back to confirm. |
+| `id` | string | yes | The id of the contact. |
+| `destination` | string | yes | The address book to move it to. |
+| `confirm_token` | string | no | Only for clients without dialogs: the token from the refusal of the same call. |
 
 ### `create_group`
 
 **Create a contact group** — write
 
-Creates a group card and puts the named contacts in it. The convention follows whatever groups the address book already uses, because a group written the other way is invisible in the client the person is actually looking at.
+Creates a group of the kind the address book already uses, because clients often show only one of them. In a book without
+groups, the vCard version decides.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `address_book` | string | yes | An address book id from list_address_books — its collection path. A full URL or the final path segment work too. |
-| `name` | string | yes | The group’s display name. |
-| `note` | string | no |  |
-| `members` | string[] | no | Contact ids to put in the group. |
+| `address_book` | string | yes | The `id` from `list_address_books`. A full URL or the last path segment works too. |
+| `name` | string | yes | Name of the group. |
+| `note` | string | no | Free text. |
+| `members` | string[] | no | Ids of the contacts in it, up to 500. They must be in the same address book. |
 
 ### `update_group` 👤
 
 **Rename a group or change who is in it** — write, destructive
 
-Changes a group’s name or note, and adds or removes members. Removing a member removes the grouping only — the contact itself is untouched. A CardDAV server keeps no version history, so a person is asked first.
+Changes the name, the note or the members. The contacts themselves stay as they are.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `id` | string | yes | An id from list_contacts, search_contacts, list_groups or list_changes. |
-| `name` | string | no |  |
-| `note` | unknown | no |  |
-| `add_members` | string[] | no |  |
-| `remove_members` | string[] | no |  |
-| `set_members` | string[] | no | Replace the membership outright with exactly these contacts. Cannot be combined with add_members or remove_members. |
-| `confirm_token` | string | no | Only for a client that cannot show a dialog: the token from this tool’s own previous refusal, quoted back to confirm. |
+| `id` | string | yes | The id of the group. |
+| `name` | string | no | New name. |
+| `note` | string \| null | no | New note. `null` removes it. |
+| `add_members` | string[] | no | Ids of contacts to add. |
+| `remove_members` | string[] | no | Ids of contacts to remove from the group. |
+| `set_members` | string[] | no | Ids of exactly the contacts that are to be in the group. Not together with the two above. |
+| `confirm_token` | string | no | Only for clients without dialogs: the token from the refusal of the same call. |
 
 ### `delete_group` 👤
 
 **Delete a contact group** — write, destructive
 
-Removes a group card. The contacts that were in it are not touched — only the grouping goes. Cannot be undone.
+Deletes the group card. The contacts in it stay. This cannot be undone.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `id` | string | yes | An id from list_contacts, search_contacts, list_groups or list_changes. |
-| `confirm_token` | string | no | Only for a client that cannot show a dialog: the token from this tool’s own previous refusal, quoted back to confirm. |
+| `id` | string | yes | The id of the group. |
+| `confirm_token` | string | no | Only for clients without dialogs: the token from the refusal of the same call. |

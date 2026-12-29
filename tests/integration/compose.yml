@@ -5,7 +5,7 @@
 # Published on 127.0.0.1 only: the suite calls every delete there is, and must not reach or be reached by anything else.
 services:
   radicale:
-    image: ${RADICALE_IMAGE:-docker.io/tomsquest/docker-radicale:3.8.0.0}
+    image: ${RADICALE_IMAGE:-docker.io/tomsquest/docker-radicale:3.9.4.0}
     ports: ["127.0.0.1:5232:5232"]
     volumes:
       # The image reads /config/config. Mounted anywhere else, it runs without authentication.

@@ -72,6 +72,13 @@ async def test_every_parameter_is_documented():
             parameter: "yes" if parameter in required else "no" for parameter in tool.input_schema["properties"]
         }
         assert dict(rows) == expected, name
+        # `null` removes a field, which a caller has to know.
+        nullable = {*re.findall(r"^\| `(\w+)` \| .*null \| (?:yes|no) \|", SECTIONS[name], re.MULTILINE)}
+        assert nullable == {
+            parameter
+            for parameter, schema in tool.input_schema["properties"].items()
+            if {"type": "null"} in schema.get("anyOf", ())
+        }, name
         assert expected or "Takes no parameters." in SECTIONS[name]
 
 
