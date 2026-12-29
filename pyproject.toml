@@ -28,7 +28,7 @@ dependencies = [
     "pydantic~=2.14",
     "pydantic-settings~=2.16",
     "starlette~=1.11",
-    "tzdata>=2026.1",
+    "tzdata~=2026.6",
     "uvicorn~=0.58.0",
 ]
 
@@ -71,6 +71,9 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 timeout = "30"
 filterwarnings = ["error::DeprecationWarning:carddav_mcp"]  # found before the Python version that removes it
+
+[tool.coverage.report]
+fail_under = 80
 
 [tool.ruff]
 line-length = 120
