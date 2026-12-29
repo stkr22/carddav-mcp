@@ -1,6 +1,5 @@
 """The rules this server adds to the environment. What a number or a boolean looks like is up to pydantic."""
 
-import os
 import re
 
 import pytest
@@ -61,16 +60,6 @@ def access(monkeypatch: pytest.MonkeyPatch):
 # --- Credentials -----------------------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("http", [True, False])
-def test_credentials_are_gone_even_when_the_start_fails(monkeypatch, http: bool):
-    secrets = {"CARDDAV_USERNAME": "u", "CARDDAV_PASSWORD": "p", "carddav_token": "t", "MCP_API_KEYS": "k"}
-    for name, value in {**secrets, "ELICITATION": "maybe"}.items():
-        monkeypatch.setenv(name, value)
-    with pytest.raises(ConfigError):
-        load_settings(http=http)
-    assert not secrets.keys() & os.environ.keys()
-
-
 def test_starts_without_credentials_so_that_tools_stay_listable():
     config, _ = load_settings(http=False)
     assert len(missing_config_keys(config)) == 2
@@ -128,7 +117,6 @@ def test_refuses_a_query_or_a_fragment(refusal, url: str):
 
 def test_plain_http_to_a_remote_host_has_to_be_allowed_and_is_still_said(load, refusal):
     assert "CARDDAV_ALLOW_PLAINTEXT" in refusal(CARDDAV_URL="http://dav.example.net")
-    # The credentials are gone from the environment, so they are set again here.
     (said,) = remarks(load(CARDDAV_URL="http://dav.example.net", CARDDAV_ALLOW_PLAINTEXT="true"))
     assert said.startswith("WARNING: CARDDAV_URL uses plain http")
 

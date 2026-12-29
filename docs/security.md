@@ -45,7 +45,7 @@ everybody.
 
 The server speaks plain HTTP. Put TLS and a network policy in front of it.
 
-Credentials and tokens are removed from the environment once read. They and the contacts are never logged.
+Credentials, tokens and contacts are never logged.
 
 ## Text from cards
 

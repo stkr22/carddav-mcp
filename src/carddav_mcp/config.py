@@ -3,7 +3,6 @@
 Whatever cannot be understood stops the server. Guessing would leave a protection off that the operator believes is on.
 """
 
-import os
 import re
 from collections.abc import Sequence
 from typing import Annotated, Any, Self
@@ -155,19 +154,9 @@ class HttpAccess(BaseSettings):
         return tuple(key.get_secret_value() for key in self.api_keys or ())
 
 
-_CREDENTIALS = frozenset({"CARDDAV_USERNAME", "CARDDAV_PASSWORD", "CARDDAV_TOKEN", "MCP_API_KEYS"})
-
-
 def load_settings(*, http: bool) -> tuple[Config, HttpAccess | None]:
-    """Read the settings, or raise ``ConfigError``. Over stdio nobody but the parent process can call.
-
-    The credentials are removed from the environment either way, where every child process would inherit them.
-    """
-    try:
-        return _read(Config), _read(HttpAccess) if http else None
-    finally:
-        for name in [name for name in os.environ if name.upper() in _CREDENTIALS]:
-            del os.environ[name]
+    """Read the settings, or raise ``ConfigError``. Over stdio nobody but the parent process can call."""
+    return _read(Config), _read(HttpAccess) if http else None
 
 
 def _read[Settings: BaseSettings](kind: type[Settings]) -> Settings:

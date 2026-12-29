@@ -13,8 +13,7 @@ required.
 
 ¹ Unless `CARDDAV_TOKEN` is set. Setting both is refused, because the wrong guess would log in as somebody else.
 
-Credentials are removed from the environment once read, before anything that can fail. Without them the server still
-starts and lists its tools, and every call answers with setup instructions.
+Without credentials the server still starts and lists its tools, and every call answers with setup instructions.
 
 ### Finding the URL
 
