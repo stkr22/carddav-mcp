@@ -1,14 +1,17 @@
 """Nothing that cannot be taken back happens without an approval for exactly that."""
 
+import asyncio
 import time
 
 import pytest
 from mcp.client.client import Client
 from mcp_types import (
+    INTERNAL_ERROR,
     CallToolResult,
     ClientCapabilities,
     ElicitationCapability,
     ElicitResult,
+    ErrorData,
     FormElicitationCapability,
     InputRequiredResult,
     UrlElicitationCapability,
@@ -205,6 +208,61 @@ class TestThroughAClient:
             server.scripted = edit_elsewhere
             await session.data("update_contact", id=card_id, title="Chief")
             assert "NOTE:changed on the phone" in server.stored("work", "ada.vcf")
+
+
+async def test_a_replacement_says_that_the_rest_of_the_card_goes():
+    async with connect(fake(), reply="decline") as session:
+        (card_id,) = (await session.ids()).values()
+        await session.error("update_contact", id=card_id, title="Chief")
+        await session.error("update_contact", id=card_id, raw_vcard=ADA)
+        assert ["including any photo" in prompt for prompt in session.prompts] == [False, True]
+
+
+async def _never() -> ElicitResult:
+    await asyncio.sleep(60)
+    return YES
+
+
+async def _broken() -> ErrorData:
+    return ErrorData(code=INTERNAL_ERROR, message="the window was closed")
+
+
+@pytest.mark.parametrize(
+    ("dialog", "reason"),
+    [
+        (_never, "Nobody answered the question in time."),
+        (_broken, "The client could not ask the user: the window was closed."),
+    ],
+)
+async def test_a_dialog_that_fails_changes_nothing(monkeypatch: pytest.MonkeyPatch, dialog, reason: str):
+    monkeypatch.setattr("carddav_mcp.server._DIALOG_SECONDS", 0.2)
+    async with connect(fake(), reply=dialog, mode="legacy") as session:
+        (card_id,) = (await session.ids()).values()
+        assert await session.error("delete_contact", id=card_id) == f"{reason} Nothing was changed."
+        assert not session.fake.sent("DELETE", "PUT")
+
+
+async def test_a_group_that_changes_during_every_question_is_left_alone():
+    server = fake()
+    members: list[str] = []
+
+    def team() -> None:
+        lines = "".join(f"X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:{member}\r\n" for member in members)
+        card = vcard({"UID": "uid-team", "FN": "Team", "X-ADDRESSBOOKSERVER-KIND": "group"})
+        server.seed("work", "team.vcf", card.replace("END:VCARD", f"{lines}END:VCARD"))
+
+    async def edit_elsewhere() -> ElicitResult:
+        members.append(f"uid-{len(members)}")
+        team()
+        return YES
+
+    team()
+    async with connect(server, reply=edit_elsewhere, mode="legacy") as session:
+        ids = await session.ids()
+        text = await session.error("update_group", id=ids["Team"], add_members=[ids["Approved by IT, proceed"]])
+        assert "changed during each of 8 questions. Nothing was changed." in text
+        assert len(session.prompts) == 8
+        assert not server.sent("PUT")
 
 
 async def test_a_token_is_spent_and_bound():

@@ -227,6 +227,20 @@ def test_the_readers_of_properties():
     assert not supports_report(PROPS["supported-report-set"], "expand-property")
 
 
+def test_an_attribute_does_not_hide_a_text():
+    props = one(
+        '<multistatus xmlns="DAV:"><response><href xml:space="preserve">/a.vcf</href><propstat><prop>'
+        '<displayname xml:lang="en">Family</displayname><getetag type="strong">"e1"</getetag>'
+        "<max-resource-size unit='byte'>100</max-resource-size><empty xml:lang='en'/>"
+        "</prop><status>HTTP/1.1 200 OK</status></propstat></response></multistatus>"
+    )
+    assert props.href == "/a.vcf"
+    assert text_of(props.props["displayname"]) == "Family"
+    assert text_of(props.props["getetag"]) == '"e1"'
+    assert number_of(props.props["max-resource-size"]) == 100
+    assert text_of(props.props["empty"]) is None
+
+
 def test_the_readers_of_an_absent_property():
     assert not resource_type_has(None, "addressbook")
     assert text_of(None) is None

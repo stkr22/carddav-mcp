@@ -155,6 +155,48 @@ def test_a_date_that_is_none_is_the_text_the_card_holds(version):
     assert read_date(card("FN:x", version=version), "bday") is None
 
 
+@pytest.mark.parametrize(
+    ("stored", "expected"),
+    [
+        ("1990-4-5", PartialDate("1990-04-05", 1990, 4, 5)),
+        ("1990-4-15", PartialDate("1990-04-15", 1990, 4, 15)),
+        ("1990-12-5", PartialDate("1990-12-05", 1990, 12, 5)),
+        ("--4-5", PartialDate("--04-05", None, 4, 5)),
+        ("--4-15", PartialDate("--04-15", None, 4, 15)),
+        ("1990-4-5T10:20:30Z", PartialDate("1990-04-05T10:20:30Z", 1990, 4, 5)),
+    ],
+)
+def test_a_date_without_leading_zeros_is_that_date(stored, expected):
+    assert read_date(card(f"BDAY:{stored}", version="4.0"), "bday") == expected
+
+
+@pytest.mark.parametrize("stored", ["1990--4--5", "1990-+4-+5", "-199-04-05", "----5"])
+def test_a_sign_is_no_part_of_a_date(stored):
+    date = read_date(card(f"BDAY:{stored}"), "bday")
+    assert date is not None
+    assert (date.year, date.month, date.day) == (None, None, None)
+
+
+@pytest.mark.parametrize(
+    ("stored", "raw"),
+    [
+        ("19531015T231000Z", "1953-10-15T23:10:00Z"),
+        ("1953-10-15T23:10:00-08:00", "1953-10-15T23:10:00-08:00"),
+        ("19531015T2310", "1953-10-15T23:10"),
+        ("19531015T23", "1953-10-15T23"),
+        ("T102200", "T10:22:00"),
+        ("T1022", "T10:22"),
+        ("T-2200", "T-22:00"),
+        ("T-22", "T-22"),
+        ("T--45", "T--45"),
+    ],
+)
+def test_the_time_of_a_birth_is_kept(stored, raw):
+    date = read_date(card(f"BDAY:{stored}", version="4.0"), "bday")
+    assert date is not None
+    assert date.raw == raw
+
+
 def test_a_date_without_a_year_needs_a_placeholder_in_3_0():
     assert format_date(1815, 12, 10, "3.0") == ("1815-12-10", False)
     assert format_date(None, 4, 15, "4.0") == ("--04-15", False)

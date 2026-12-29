@@ -4,6 +4,7 @@ import base64
 import re
 from datetime import UTC, datetime
 
+import httpx2
 import pytest
 from mcp_types import ImageContent, TextContent
 
@@ -180,6 +181,37 @@ async def test_the_server_info_reports_what_was_tried(refuse_sync: bool):
         assert data["features"] == {"addressbook_query": True, "sync_collection": not refuse_sync}
         # The server's own words. On these the marker would stop to mean anything.
         assert "untrusted" not in data
+
+
+async def test_the_server_info_survives_a_server_that_refuses_the_probes():
+    def refuse(method: str, _url: str, _index: int) -> httpx2.Response | None:
+        return httpx2.Response(405) if method in {"OPTIONS", "REPORT"} else None
+
+    async with connect(fake(scripted=refuse, refuse_sync=True)) as session:
+        data = await session.data("get_server_info")
+        assert data["dav_compliance"] == []
+        assert data["features"] == {"addressbook_query": False, "sync_collection": False}
+        assert "did not answer OPTIONS" in notes(data)
+
+
+async def test_sync_is_tried_when_the_server_does_not_name_its_reports():
+    server = fake()
+
+    def silent(method: str, _url: str, _index: int) -> httpx2.Response | None:
+        asked = "supported-report-set" in server.requests[-1].body
+        return httpx2.Response(403) if method == "PROPFIND" and asked else None
+
+    server.scripted = silent
+    async with connect(server) as session:
+        assert (await session.data("get_server_info"))["features"]["sync_collection"]
+        assert any("sync-collection" in request.body for request in server.sent("REPORT"))
+
+
+async def test_without_an_address_book_the_features_are_what_the_server_advertises():
+    async with connect(FakeCardDav(books=[], dav="1, addressbook")) as session:
+        data = await session.data("get_server_info")
+        assert data["features"] == {"addressbook_query": True, "sync_collection": False}
+        assert "No address book was available to probe" in notes(data)
 
 
 # --- Listing ---------------------------------------------------------------------------------------------------------
@@ -687,3 +719,16 @@ async def test_a_card_without_a_formatted_name_is_listed_as_well():
     async with connect(FakeCardDav(books=[FakeBook(name="work", resources=cards)])) as session:
         assert (await session.data("list_contacts"))["count"] == 3
         assert (await session.data("search_contacts", query="example.net"))["count"] == 2
+
+
+async def test_a_loosely_written_birthday_is_found_and_an_impossible_one_is_said(clock):
+    clock("2026-04-01T00:00")
+    cards = {
+        f"{name}.vcf": vcard({"UID": name, "FN": name, "BDAY": day})
+        # Day and month the wrong way round is a mistake that people make.
+        for name, day in {"Loose": "1990-4-5", "Swapped": "1990-15-04", "Never": "1990-02-30"}.items()
+    }
+    async with connect(FakeCardDav(books=[FakeBook(name="work", resources=cards)])) as session:
+        data = await session.data("upcoming_dates")
+        assert [(event["formatted_name"], event["date"]) for event in data["events"]] == [("Loose", "2026-04-05")]
+        assert "2 card(s) had a date" in notes(data)

@@ -108,13 +108,18 @@ class Occurrence:
     """Whether 29 February is observed on the 28th, because the answer has to say what the card says."""
 
 
+def is_day(month: int, day: int) -> bool:
+    """Whether a month has such a day, in a leap year at least."""
+    leap_year = 2000
+    return 1 <= month <= calendar.DECEMBER and 1 <= day <= calendar.monthrange(leap_year, month)[1]
+
+
 def occurrences_in(month: int, day: int, window: Window) -> list[Occurrence]:
     """Find every occurrence of a month and day in a window, which may span New Year.
 
     In a year without 29 February the 28th counts: it is the last day before the date has certainly passed.
     """
-    leap_year = 2000
-    if not 1 <= month <= calendar.DECEMBER or not 1 <= day <= calendar.monthrange(leap_year, month)[1]:
+    if not is_day(month, day):
         return []
     found = []
     for year in range(window.start.year, window.end.year + 1):

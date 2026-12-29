@@ -12,7 +12,7 @@ from typing import Any, NamedTuple, get_args
 from carddav_mcp import dates
 from carddav_mcp.arguments import DateKind, UpcomingDates
 from carddav_mcp.contentline import Card, parse_card
-from carddav_mcp.dates import Window, is_known_year, occurrences_in, resolve_window
+from carddav_mcp.dates import Window, is_day, is_known_year, occurrences_in, resolve_window
 from carddav_mcp.davxml import SUMMARY_PROPS, VCardProp
 from carddav_mcp.entries import Document, search_cards
 from carddav_mcp.filter import Leaf, Or
@@ -136,7 +136,7 @@ def _events_of(card: Card, kind: DateKind, window: Window, today: date) -> list[
     stored = read_date(card, _PROPERTIES[kind].lower())
     if stored is None:
         return []
-    if stored.month is None or stored.day is None:
+    if stored.month is None or stored.day is None or not is_day(stored.month, stored.day):
         return None
     birth_year = stored.year if is_known_year(stored.year) else None
     events = []
