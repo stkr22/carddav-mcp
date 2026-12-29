@@ -123,6 +123,8 @@ Birthdays and anniversaries that fall inside a window of days, sorted by date, w
 
 Only cards that have the date at all are fetched from the server; the rest is computed here.
 
+A date without leading zeros (`1990-4-5`) is read as the day it means. A card whose date is no day of the calendar (`1990-15-04`, or words) is left out, and a note says how many there were.
+
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
 | `from` | string | no | First day: "today" (the default) or YYYY-MM-DD. |

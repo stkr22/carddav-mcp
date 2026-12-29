@@ -123,6 +123,7 @@ def test_a_birthday_without_a_year_is_marked_and_said_in_3_0():
 def test_a_name_that_no_longer_fits_is_said():
     assert "Pass formatted_name" in apply_fields(card("FN:John"), {"given_name": "Jon"})[0]
     assert apply_fields(card("FN:John"), {"given_name": "Jon", "formatted_name": "Jon"}) == []
+    assert apply_fields(card("FN:John"), {"title": "Smith"}) == []
 
 
 def test_the_formatted_name_is_built_from_the_parts():

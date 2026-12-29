@@ -88,7 +88,7 @@ def test_a_zero_width_space_does_not_hide_a_card():
     assert finds(card("FN:Ad\u200ba Zero"), query="ada zero")
 
 
-@pytest.mark.parametrize("stored", ["19900415", "1990-04-15", "--0415", "--04-15"])
+@pytest.mark.parametrize("stored", ["19900415", "1990-04-15", "1990-4-15", "--0415", "--04-15"])
 def test_a_birthday_is_found_in_every_spelling(stored):
     on = card(f"BDAY:{stored}")
     assert finds(on, every=[Leaf("BDAY", "contains", "0415")])

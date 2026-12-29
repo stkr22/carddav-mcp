@@ -321,7 +321,14 @@ def _expand_date(value: str, *, only_date: bool) -> str:
     return (_expand_day(date) if date else "") + (f"T{_expand_time(time)}" if time else "")
 
 
+# ``1990-4-5`` is no valid date, but clients write it and it can only mean one day.
+_LOOSE_DAY = re.compile(r"([0-9]{4}|-)-([0-9]{1,2})-([0-9]{1,2})")
+
+
 def _expand_day(value: str) -> str:
+    loose = _LOOSE_DAY.fullmatch(value)
+    if loose:
+        return f"{loose[1]}-{loose[2]:0>2}-{loose[3]:0>2}"
     if len(value) == len("19900415"):
         return f"{value[:4]}-{value[4:6]}-{value[6:8]}"
     if value.startswith("-") and len(value) == len("--0415"):

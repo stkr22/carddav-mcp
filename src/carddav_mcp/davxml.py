@@ -312,8 +312,11 @@ def _is_ok(status: str) -> bool:
 
 
 def text_of(prop: Element | None) -> str | None:
-    """Read a text property. An empty one counts as absent, and so does one that is more than text."""
-    if prop is None or prop.children or prop.attributes:
+    """Read a text property. An empty one counts as absent, and so does one with elements inside.
+
+    An attribute changes nothing: RFC 4918 allows ``xml:lang`` on every property.
+    """
+    if prop is None or prop.children:
         return None
     return strip(decode_text(prop.source)) or None
 

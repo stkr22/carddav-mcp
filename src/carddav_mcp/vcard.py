@@ -79,7 +79,7 @@ class PartialDate:
 
 
 def _part(text: str, start: int, end: int) -> int:
-    match = re.match(rf"[{WS}]*([+-]?[0-9]+)", text[start:end])
+    match = re.match(rf"[{WS}]*([0-9]+)", text[start:end])
     if match is None:
         raise ValueError("no number")
     return int(match[1])
