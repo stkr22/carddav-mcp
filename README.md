@@ -69,4 +69,5 @@ All settings, and the URLs of common providers: [docs/configuration.md](docs/con
 
 ## License
 
-[MIT](LICENSE). Based on a project by Willi Thiel.
+[GPL-3.0](LICENSE). A Python rewrite of a project by Willi Thiel; the parts that come from it are under the
+[MIT license](LICENSE-MIT).

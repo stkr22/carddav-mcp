@@ -10,9 +10,10 @@ authors = [
     { name = "stkr22", email = "98834911+stkr22@users.noreply.github.com" }
 ]
 readme = "README.md"
-license = "MIT"
+license = "GPL-3.0-only"
 license-files = [
     "LICENSE",
+    "LICENSE-MIT",
 ]
 requires-python = ">=3.15,<3.16"
 classifiers = [
