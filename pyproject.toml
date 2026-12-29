@@ -14,12 +14,12 @@ license = "MIT"
 license-files = [
     "LICENSE",
 ]
-requires-python = ">=3.14,<3.15"
+requires-python = ">=3.15,<3.16"
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Programming Language :: Python",
     "Operating System :: OS Independent",
-    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
 ]
 dependencies = [
     "httpx2~=2.18",
@@ -69,6 +69,7 @@ pythonpath = ["."]  # tests import shared helpers as `tests.*`
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 timeout = "30"
+filterwarnings = ["error::DeprecationWarning:carddav_mcp"]  # found before the Python version that removes it
 
 [tool.ruff]
 line-length = 120

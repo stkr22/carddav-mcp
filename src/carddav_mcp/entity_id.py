@@ -50,7 +50,9 @@ def _decode(part: str) -> str:
     base64 decoders forgive a lot, so two different ids could name the same card. These strings are compared with an
     allowlist, which is why the way back must give the same text.
     """
-    decoded = base64.b64decode(part + "=" * (-len(part) % 4), altchars="-_", validate=True).decode()
+    if not re.fullmatch("[A-Za-z0-9_-]*", part):
+        raise ValueError("no base64url")
+    decoded = base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)).decode()
     if _encode(decoded) != part or "\0" in decoded:
         raise ValueError("not in canonical form")
     return decoded
