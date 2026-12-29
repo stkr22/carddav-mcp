@@ -6,7 +6,7 @@ body:
     id: version
     attributes:
       label: 'carddav-mcp version'
-      placeholder: '0.3.0 (image tag or commit)'
+      placeholder: '0.4.0 (image tag or commit)'
     validations:
       required: true
   - type: input
@@ -14,7 +14,7 @@ body:
     attributes:
       label: CardDAV server and version
       description: >-
-        Radicale 3.8, Baikal 0.10, Nextcloud 31, iCloud, Fastmail, Google …
+        Radicale 3.9, Baikal 0.10, Nextcloud 31, iCloud, Fastmail, Google …
         Which server it is matters more here than most: they disagree about
         namespace prefixes, href forms and error preconditions.
     validations:

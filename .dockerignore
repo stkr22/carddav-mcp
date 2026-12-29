@@ -1,9 +1,0 @@
-# The image needs these and nothing else.
-*
-!pyproject.toml
-!uv.lock
-!README.md
-!LICENSE
-!src
-**/__pycache__
-**/*.pyc
