@@ -17,9 +17,9 @@ COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache \
     uv sync --locked --no-install-project --no-dev
 
-# README.md and LICENSE are read by the uv_build backend (readme, license-files).
+# README.md and the licenses are read by the uv_build backend (readme, license-files).
 COPY src/ src/
-COPY README.md LICENSE ./
+COPY README.md LICENSE LICENSE-MIT ./
 RUN --mount=type=cache,target=/root/.cache \
     uv sync --locked --no-dev --no-editable
 
