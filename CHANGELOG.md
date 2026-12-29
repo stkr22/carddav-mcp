@@ -2,6 +2,13 @@
 
 From the next release on, release-please writes the entries from the commit messages.
 
+## [0.5.0](https://github.com/stkr22/carddav-mcp/compare/v0.4.1...v0.5.0) (2026-12-29)
+
+
+### Features
+
+* read the settings with pydantic-settings ([#13](https://github.com/stkr22/carddav-mcp/issues/13)) ([d832937](https://github.com/stkr22/carddav-mcp/commit/d832937ca8585d2639c6710b9d70f9afdeabe490))
+
 ## [0.4.1](https://github.com/stkr22/carddav-mcp/compare/v0.4.0...v0.4.1) (2026-12-29)
 
 
