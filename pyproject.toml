@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "carddav-mcp"
-version = "0.4.0"
+version = "0.4.1"
 description = "MCP server for CardDAV address books: contacts, groups and photos"
 authors = [
     { name = "stkr22", email = "98834911+stkr22@users.noreply.github.com" }
