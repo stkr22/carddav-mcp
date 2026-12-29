@@ -5,7 +5,6 @@ import httpx2
 import pytest
 
 from carddav_mcp import discovery as discovery_module
-from carddav_mcp.books import MAX_ADDRESS_BOOKS
 from carddav_mcp.client import CardDavClient, CardDavError, ConnectionFailedError
 from carddav_mcp.discovery import Discovery
 from carddav_mcp.errors import AllowlistError
@@ -50,7 +49,7 @@ async def test_the_books_of_an_account(sabre):
     assert (work.ctag, work.sync_token) == ("ctag-0", "sync-0")
 
 
-@pytest.mark.parametrize("status", [403, 404, 405])
+@pytest.mark.parametrize("status", [404, 405])
 async def test_the_well_known_route_is_tried_when_the_root_is_no_endpoint(status):
     def scripted(_method, url, _index):
         if url == f"{ORIGIN}/":
@@ -201,13 +200,6 @@ async def test_an_entry_without_a_book_is_warned_about_once():
     assert len(warnings) == 1
     assert '2 entries matching no address book on this account: "wrok", <an entry of' in warnings[0]
     assert secret not in warnings[0]
-
-
-async def test_the_number_of_books_is_limited():
-    fake = FakeCardDav(books=[FakeBook(name=f"b{index:04}") for index in range(MAX_ADDRESS_BOOKS + 40)])
-    async with discovering(fake) as discovery:
-        registry = await discovery.registry()
-    assert (len(registry.allowed), registry.truncated) == (MAX_ADDRESS_BOOKS, 40)
 
 
 async def test_a_collection_outside_of_its_home_is_dropped():

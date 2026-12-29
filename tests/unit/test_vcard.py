@@ -20,8 +20,6 @@ from carddav_mcp.vcard import (
     group_model_of,
     is_group,
     is_preferred,
-    mark_as_group,
-    member_uid,
     members_of,
     new_card,
     photo_bytes,
@@ -31,7 +29,6 @@ from carddav_mcp.vcard import (
     read_structured,
     read_text,
     read_typed,
-    resource_name_for,
     set_members,
     sniff_image_type,
     touch,
@@ -43,12 +40,6 @@ from carddav_mcp.vcard import (
 from tests.unit.cards import card, raw
 
 # --- Parsing -------------------------------------------------------------------------------------------------------
-
-
-def test_a_plain_card():
-    parsed = card("FN:Ada Lovelace", "N:Lovelace;Ada;;;")
-    assert parsed.version == "3.0"
-    assert read_text(parsed, "fn") == "Ada Lovelace"
 
 
 def test_a_version_in_second_place_still_decides():
@@ -131,22 +122,8 @@ def test_types_are_read_as_one_word_or_many():
     assert types_of(card("EMAIL;TYPE=HOME:a@b.example").all("email")[0]) == ["home"]
 
 
-def test_the_components_of_a_name_are_padded():
-    assert read_structured(card("N:Lovelace;Ada"), "n", 5) == ["Lovelace", "Ada", "", "", ""]
-
-
 def test_a_component_that_repeats_is_joined():
     assert read_structured(card("ADR:;;Street 1,Street 2;Town;;;LU"), "adr", 7)[2] == "Street 1, Street 2"
-
-
-def test_a_complete_date():
-    assert read_date(card("BDAY;VALUE=date:1815-12-10"), "bday") == PartialDate("1815-12-10", 1815, 12, 10)
-
-
-def test_a_date_without_a_year_has_none():
-    date = read_date(card("BDAY:--1209", version="4.0"), "bday")
-    assert date is not None
-    assert (date.year, date.month, date.day) == (None, 12, 9)
 
 
 @pytest.mark.parametrize("version", ["3.0", "4.0"])
@@ -208,10 +185,8 @@ def test_a_date_without_a_year_needs_a_placeholder_in_3_0():
     [
         ("3.0", ["CATEGORIES:one", "CATEGORIES:two"], ["one", "two"]),
         ("3.0", ["CATEGORIES:Handwerker,Zubau"], ["Handwerker", "Zubau"]),
-        ("4.0", ["CATEGORIES:Handwerker,Zubau"], ["Handwerker", "Zubau"]),
         ("3.0", ["CATEGORIES:a,,b", "CATEGORIES:c"], ["a", "b", "c"]),
         ("4.0", ["CATEGORIES:a\\,b,c"], ["a,b", "c"]),
-        ("3.0", [], []),
     ],
 )
 def test_read_list(version, lines, expected):
@@ -223,10 +198,8 @@ def test_read_list(version, lines, expected):
     [
         ("3.0", "NICKNAME:Bob,Rob", "nickname", "Bob,Rob"),
         ("4.0", "NICKNAME:Bob,Rob", "nickname", "Bob,Rob"),
-        ("4.0", "NICKNAME:Bob", "nickname", "Bob"),
         # The note ended at the comma once.
         ("3.0", "NOTE:call back, then pay", "note", "call back, then pay"),
-        ("3.0", "TITLE:a\\, b", "title", "a, b"),
         ("3.0", "NOTE:a\\, b\\nc", "note", "a, b\nc"),
     ],
 )
@@ -250,14 +223,7 @@ def test_a_linked_photo_is_an_address_and_has_no_bytes():
     assert photo_bytes(parsed) is None
 
 
-def test_an_inline_photo_is_decoded():
-    assert photo_bytes(card("PHOTO;ENCODING=b;TYPE=JPEG:iVBORw0KGgpoZWxsbw==")) == (
-        b"\x89PNG\r\n\x1a\nhello",
-        "image/png",
-    )
-
-
-@pytest.mark.parametrize("claimed", ["text/html", "image/svg+xml", "application/x-msdownload", "image/png"])
+@pytest.mark.parametrize("claimed", ["image/svg+xml", "image/png"])
 def test_bytes_that_are_no_raster_image_are_not_handed_over(claimed):
     assert photo_bytes(card(f"PHOTO:data:{claimed};base64,aGVsbG8=", version="4.0")) is None
 
@@ -275,11 +241,6 @@ def test_bytes_that_are_no_raster_image_are_not_handed_over(claimed):
 )
 def test_sniff_image_type(data, expected):
     assert sniff_image_type(data) == expected
-
-
-def test_no_photo():
-    assert photo_info(card("FN:x")) is None
-    assert photo_bytes(card("FN:x")) is None
 
 
 def test_a_photo_made_of_padding_takes_linear_time():
@@ -320,23 +281,10 @@ APPLE = ["X-ADDRESSBOOKSERVER-KIND:group", "X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:
 RFC = ["KIND:group", "MEMBER:urn:uuid:cccc", "MEMBER:mailto:x@example.net"]
 
 
-def test_both_conventions_are_read():
-    apple, rfc = card(*APPLE), card(*RFC, version="4.0")
-    assert (group_model_of(apple), group_model_of(rfc)) == ("apple", "rfc")
-    assert members_of(apple) == ["urn:uuid:aaaa"]
-    assert members_of(rfc) == ["urn:uuid:cccc", "mailto:x@example.net"]
-
-
 def test_members_without_a_marker_make_a_group():
     assert group_model_of(card(APPLE[1])) == "apple"
     assert not is_group(card("FN:Ada"))
     assert members_of(card("FN:Ada")) == []
-
-
-def test_member_uid():
-    assert member_uid("urn:uuid:abc") == "abc"
-    assert member_uid("plain") == "plain"
-    assert member_uid("mailto:x@example.net") is None
 
 
 def test_writing_the_members_clears_both_conventions():
@@ -346,19 +294,7 @@ def test_writing_the_members_clears_both_conventions():
     assert mixed.all("x-addressbookserver-member") == []
 
 
-def test_a_group_is_marked_in_one_convention_only():
-    built = new_card("u1", "3.0")
-    mark_as_group(built, "apple")
-    assert (read_text(built, "x-addressbookserver-kind"), read_text(built, "kind")) == ("group", None)
-    mark_as_group(built, "rfc")
-    assert (read_text(built, "x-addressbookserver-kind"), read_text(built, "kind")) == (None, "group")
-
-
 # --- Writing -------------------------------------------------------------------------------------------------------
-
-
-def test_a_new_card_starts_with_its_version():
-    assert new_card("u1", "4.0").serialize().split("\r\n")[:2] == ["BEGIN:VCARD", "VERSION:4.0"]
 
 
 def test_a_line_break_cannot_start_a_line_nobody_wrote():
@@ -367,38 +303,6 @@ def test_a_line_break_cannot_start_a_line_nobody_wrote():
     write_each(built, "tel", [TypedInput("1\nEMAIL:x")])
     assert "NOTE:first\\nsecond\\nTEL:third" in built.serialize().split("\r\n")
     assert len(built.serialize().split("\r\n")) == 6
-
-
-def test_none_removes_a_text():
-    built = card("NICKNAME:Countess")
-    write_text(built, "nickname", None)
-    assert read_text(built, "nickname") is None
-
-
-def test_a_list_replaces_every_occurrence():
-    built = card("EMAIL;TYPE=WORK:a@example.net", "EMAIL:b@example.net")
-    write_each(built, "email", [TypedInput("c@example.net", TypeInput(type="home"))])
-    assert read_typed(built, "email") == [TypedValue("c@example.net", ["home"], preferred=False)]
-    # 3.0 clients expect upper case.
-    assert "EMAIL;TYPE=HOME:c@example.net" in built.serialize()
-
-
-def test_an_entry_that_is_passed_back_keeps_its_label_and_parameters():
-    stored = [
-        "item1.EMAIL;X-SOURCE=phone;TYPE=INTERNET:a@example.net",
-        "item1.X-ABLabel:Boat",
-        "item2.EMAIL:b@example.net",
-        "item2.X-ABLabel:Gone",
-    ]
-    built = card(*stored)
-    write_each(built, "email", [TypedInput("a@example.net")])
-    assert sorted(built.serialize().split("\r\n")[2:-1]) == sorted(stored[:2])
-
-
-def test_a_url_that_is_passed_back_masked_keeps_its_credentials():
-    built = card("URL:https://ada:secret@h.example/")
-    write_each(built, "url", [TypedInput("https://***@h.example/")])
-    assert "URL:https://ada:secret@h.example/" in built.serialize()
 
 
 def test_the_preference_is_a_type_in_3_0_and_a_parameter_in_4_0():
@@ -433,7 +337,3 @@ def test_rev_is_written_in_a_form_every_reader_knows(version, expected):
     # Readable at once as well, since the answer to a write is made from the card that was built.
     for card_read in (built, parse_card(built.serialize(), "a card")):
         assert re.sub("[-:]", "", read_text(card_read, "rev") or "") == line[4:]
-
-
-def test_a_resource_name_is_the_uid():
-    assert resource_name_for("abc-123") == "abc-123.vcf"

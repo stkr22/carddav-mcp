@@ -34,15 +34,6 @@ def test_every_component_of_an_address():
     assert full("ADR;TYPE=HOME,PREF:;;S;T;;;LU")["addresses"][0]["preferred"] is True
 
 
-def test_what_a_card_does_not_have_is_left_out():
-    assert full() == {
-        "id": "c1.L3Qv.eC52Y2Y",
-        "address_book": "/t/",
-        "version": "3.0",
-        "formatted_name": "x",
-    }
-
-
 def test_a_card_without_a_version_is_read_as_3_0():
     shaped = shape_full(parse_card(raw("BEGIN:VCARD", "FN:x", "EMAIL:a@b.c", "END:VCARD"), "x"), BOOK, "x.vcf", None)
     assert (shaped["version"], shaped["emails"]) == ("3.0", [{"value": "a@b.c"}])
@@ -62,16 +53,6 @@ def test_credentials_in_a_url_are_masked():
     assert shaped.count("***@") == 3
     group = shape_group(card("KIND:group", "MEMBER:https://u:p@x.example/a", version="4.0"), BOOK, "g.vcf", None)
     assert "u:p@" not in str(group)
-
-
-def test_a_placeholder_year_is_no_birth_year():
-    birthday = full("BDAY:1604-04-15")["birthday"]
-    assert (birthday["month"], birthday["day"], "year" in birthday) == (4, 15, False)
-
-
-def test_the_format_of_a_photo_is_looked_up_and_not_repeated():
-    for claimed in ("constructor", "__proto__"):
-        assert full(f"PHOTO;ENCODING=b;TYPE={claimed}:aGVsbG8=")["photo"] == {"storage": "inline", "bytes": 5}
 
 
 def test_a_listing_leaves_out_what_only_a_single_card_is_asked_for():

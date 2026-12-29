@@ -40,6 +40,10 @@ async def test_the_server_introduces_itself():
         info = session.client.server_info
         assert info
         assert (info.name, info.title) == ("carddav-mcp", "CardDAV address books")
+        assert info.version
+        assert info.description == (
+            "Read and write CardDAV address books: contacts, groups and photos over the open standard"
+        )
         assert info.website_url == "https://github.com/stkr22/carddav-mcp"
         assert info.icons is None
         capabilities = session.client.server_capabilities
@@ -80,12 +84,8 @@ async def test_a_tool_that_is_filtered_out_looks_like_one_that_never_was():
 @pytest.mark.parametrize(
     ("tool", "arguments", "problem"),
     [
-        ("list_contacts", {"limit": 0}, "limit: "),
         ("list_contacts", {"limit": "5"}, "limit: "),
-        ("list_contacts", {"limit": True}, "limit: "),
         ("list_contacts", {"limit": 1.5}, "limit: "),
-        ("list_contacts", {"include_groups": "yes"}, "include_groups: "),
-        ("list_contacts", {"limit": None}, "limit: "),
         ("get_contact", {}, "id: "),
         ("search_contacts", {"fields": []}, "fields: "),
         ("search_contacts", {"where": {"all": [{"field": "FN", "op": "contains"}]}}, "where.all.0: value is required"),

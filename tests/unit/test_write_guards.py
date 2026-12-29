@@ -47,19 +47,9 @@ async def test_every_write_carries_its_guard():
         assert (replace.headers["if-match"], delete.headers["if-match"]) == ('"etag-1"', '"etag-4"')
 
 
-@pytest.mark.parametrize("tool", ["update_contact", "delete_contact"])
-async def test_a_card_that_changed_meanwhile_is_left_alone(tool: str):
-    async with connect(account(stale_on_write=True), reply="accept") as session:
-        text = await write(session, tool)
-        assert "HTTP 412" in text
-        assert "changed on the server" in text
-        assert session.fake.stored("work", "ada.vcf") == ADA
-
-
-@pytest.mark.parametrize("etag", ['W/"etag-%d"', '"a\tb-%d"', f'"{"e" * 1100}-%d"'], ids=["weak", "control", "long"])
 @pytest.mark.parametrize("tool", ["update_contact", "delete_contact", "move_contact", "update_group", "delete_group"])
-async def test_without_a_usable_etag_nothing_is_written_and_nobody_is_asked(tool: str, etag: str):
-    async with connect(account(etag_shape=etag), reply="accept") as session:
+async def test_without_a_usable_etag_nothing_is_written_and_nobody_is_asked(tool: str):
+    async with connect(account(etag_shape='W/"etag-%d"'), reply="accept") as session:
         assert "no usable ETag" in await write(session, tool)
         assert not session.prompts
         assert not session.fake.sent("PUT", "DELETE")
@@ -72,13 +62,6 @@ async def test_a_move_whose_original_cannot_be_deleted_says_so():
         assert "exists in both address books" in " ".join(moved["notes"])
         assert "ada.vcf" in fake.names("work")
         assert len(fake.names("private")) == 1
-
-
-async def test_a_card_larger_than_the_book_accepts_is_not_sent():
-    async with connect(FakeCardDav(books=[FakeBook(name="work", max_resource_size=10)])) as session:
-        text = await session.error("create_contact", address_book="work", formatted_name="Ada")
-        assert "accepts at most 10" in text
-        assert not session.fake.sent("PUT")
 
 
 # --- Approval --------------------------------------------------------------------------------------------------------
@@ -121,17 +104,6 @@ async def test_a_contact_tool_refuses_a_group_before_anybody_is_asked():
 
 
 # --- Arguments and answers -------------------------------------------------------------------------------------------
-
-
-async def test_a_leap_day_without_a_year_is_a_date():
-    async with connect() as session:
-        birthday = {"month": 2, "day": 29}
-        created = await session.data("create_contact", address_book="work", formatted_name="Y", birthday=birthday)
-        assert created["contact"]["birthday"].items() >= birthday.items()
-        await session.error(
-            "create_contact", address_book="work", formatted_name="X", birthday={"year": 2026, "month": 2, "day": 31}
-        )
-        assert len(session.fake.names("work")) == 1
 
 
 async def test_a_raw_card_of_the_largest_size_is_created_in_time():

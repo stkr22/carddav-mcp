@@ -126,6 +126,9 @@ def test_a_date_in_words_is_compared_as_text():
         ("starts_with", "+49 89", "0049 89 1234", True),
         ("starts_with", "089 12", "+49 89 1234", False),
         ("equals", "1234", "12345", False),
+        ("contains", "+49 171 123456", "+49 (0)171 123456", True),
+        # Without its prefix nothing but a zero was left of it.
+        ("contains", "0000", "+49 30 1234", False),
         # Fewer digits than a phone number has are text.
         ("contains", "12-3", "12 3", False),
     ],

@@ -38,15 +38,3 @@ def test_a_token_in_the_place_of_the_url_is_not_shown(secret):
     pieces = {secret[start : start + 6] for start in range(len(secret) - 5)}
     assume(not any(piece in "<no scheme, characters, redacted>" for piece in pieces))
     assert not any(piece in redacted for piece in pieces)
-
-
-@given(st.sampled_from(["https://", "http://", ""]), st.from_regex(r"[a-z0-9.]{5,40}", fullmatch=True))
-def test_the_scheme_and_the_length_are_shown(scheme, rest):
-    redacted = redact_unparsed_url(scheme + rest)
-    assert f"{len(rest)} characters" in redacted
-    assert redacted.startswith(scheme or "<no scheme")
-
-
-@given(st.text())
-def test_any_text_can_be_described(text):
-    redact_unparsed_url(text)

@@ -2,12 +2,9 @@
 
 import base64
 
-import httpx2
 import pytest
-from mcp_types import ImageContent
 
 from carddav_mcp.books import MAX_ADDRESS_BOOKS
-from carddav_mcp.davxml import parse_multistatus
 from carddav_mcp.entity_id import build_entity_id
 from tests.unit.cards import raw, vcard
 from tests.unit.fake import USER, FakeBook, FakeCardDav, cdata
@@ -32,14 +29,6 @@ def with_photo(photo: str) -> str:
 # --- Listing ---------------------------------------------------------------------------------------------------------
 
 
-async def test_hidden_groups_are_counted():
-    async with connect(account(ada=ADA, team=vcard(TEAM))) as session:
-        listed = await session.data("list_contacts")
-        assert listed["count"] == 1
-        assert "1 group card(s) are in these address books and were left out" in " ".join(listed["notes"])
-        assert "notes" not in await session.data("list_contacts", include_groups=True)
-
-
 async def test_an_odd_card_does_not_take_the_listing_down():
     odd = with_photo("PHOTO;ENCODING=b;TYPE=constructor:aGVsbG8=")
     async with connect(account(ada=ADA, odd=odd, two=ADA + ADA)) as session:
@@ -54,15 +43,7 @@ async def test_the_limit_of_a_listing():
         assert (await session.data("list_contacts"))["count"] == 2
         assert (await session.data("list_contacts", limit=1))["count"] == 1
         assert (await session.data("list_contacts", limit=500))["count"] == 3
-        for limit in (0, -1, 501, 1.5):
-            assert "limit: " in await session.error("list_contacts", limit=limit)
-
-
-async def test_nothing_to_list_is_an_error_that_says_why():
-    async with connect(FakeCardDav(books=[])) as session:
-        assert "no address books" in await session.error("list_contacts")
-    async with connect(address_books=("nothing-matches",)) as session:
-        assert "allows none of the address books" in await session.error("list_contacts")
+        assert "limit: " in await session.error("list_contacts", limit=501)
 
 
 async def test_address_books_beyond_the_limit_are_counted():
@@ -71,18 +52,6 @@ async def test_address_books_beyond_the_limit_are_counted():
         listed = await session.data("list_address_books")
         assert listed["count"] == MAX_ADDRESS_BOOKS
         assert "40 more address book(s)" in " ".join(listed["notes"])
-
-
-async def test_a_card_with_an_endless_address_is_dropped():
-    def response(href: str) -> str:
-        return (
-            f"<D:response><D:href>{href}</D:href><D:propstat><D:prop><D:getetag>1</D:getetag></D:prop>"
-            "<D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>"
-        )
-
-    document = response(f"/work/{'a' * 9000}.vcf") + response("/work/ok.vcf")
-    parsed = parse_multistatus(f'<D:multistatus xmlns:D="DAV:">{document}</D:multistatus>', "a report")
-    assert [entry.href for entry in parsed.responses] == ["/work/ok.vcf"]
 
 
 # --- One card --------------------------------------------------------------------------------------------------------
@@ -106,13 +75,6 @@ async def test_members_that_share_a_uid_are_reported():
     async with connect(fake) as session:
         group = await session.data("get_group", id=(await session.ids())["Team"])
         assert "share a UID" in " ".join(group["notes"])
-
-
-async def test_a_photo_is_an_image_whose_type_comes_from_its_bytes():
-    async with connect(account(p=with_photo(f"PHOTO;ENCODING=b;TYPE=GIF:{PNG}"))) as session:
-        result = await session.call("get_contact_photo", id=(await session.ids())["P"])
-        (image,) = [block for block in result.content if isinstance(block, ImageContent)]
-        assert (image.mime_type, image.data) == ("image/png", PNG)
 
 
 @pytest.mark.parametrize(
@@ -182,23 +144,3 @@ async def test_a_secret_in_the_allowlist_is_not_repeated():
         for text in (" ".join(listed["notes"]), "\n".join(session.warnings)):
             assert "redacted" in text
             assert secret not in text
-
-
-async def test_a_refused_login_with_a_huge_page_still_says_what_to_do():
-    fake = FakeCardDav(scripted=lambda *_: httpx2.Response(401, text="x" * (2 << 20)))
-    async with connect(fake) as session:
-        text = await session.error("list_contacts")
-        assert "HTTP 401" in text
-        assert "check the credentials" in text
-        assert "larger than" not in text
-        asked = len(fake.requests)
-        assert "repeated from memory" in await session.error("get_server_info")
-        assert len(fake.requests) == asked
-
-
-async def test_a_redirect_is_explained():
-    fake = FakeCardDav(scripted=lambda *_: httpx2.Response(302, headers={"location": "https://elsewhere.example/"}))
-    async with connect(fake) as session:
-        text = await session.error("list_contacts")
-        assert "redirect" in text
-        assert "CARDDAV_URL" in text

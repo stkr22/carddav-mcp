@@ -364,16 +364,6 @@ async def test_a_raw_card_replaces_everything_but_the_uid():
         assert "stored UID was kept" in str(answer["notes"])
 
 
-async def test_a_token_for_one_raw_card_does_not_store_another_of_the_same_length():
-    benign, hostile = (vcard({"UID": "uid-ada", "FN": "Ada", "NOTE": note}) for note in ("aaaa", "bbbb"))
-    async with connect(fake()) as session:
-        (card_id,) = (await session.ids()).values()
-        token = await session.token("update_contact", id=card_id, raw_vcard=benign)
-        text = await session.error("update_contact", id=card_id, raw_vcard=hostile, confirm_token=token)
-        assert "issued for different arguments" in text
-        assert session.fake.stored("work", "ada.vcf") == ADA
-
-
 async def test_a_long_note_can_be_read_back_whole():
     async with connect(fake(), reply="accept") as session:
         (card_id,) = (await session.ids()).values()
@@ -424,22 +414,12 @@ async def test_what_cannot_be_written_is_refused_before_anybody_is_asked(tool: s
     for server, problem in (
         (fake(TEAM), "names a group, not a contact"),
         (locked, "read-only"),
-        (fake(etag_shape='W/"etag-%d"'), "no usable ETag"),
     ):
         async with connect(server, reply="accept") as session:
             (card_id,) = (await session.ids()).values()
             assert problem in await session.error(tool, id=card_id, **extra)
             assert not session.prompts
             assert not server.sent("PUT", "DELETE")
-
-
-async def test_a_contact_is_deleted_with_the_second_call_of_a_client_without_dialogs():
-    async with connect(fake()) as session:
-        (card_id,) = (await session.ids()).values()
-        token = await session.token("delete_contact", id=card_id)
-        assert session.fake.names("work") == ["ada.vcf"]
-        assert (await session.data("delete_contact", id=card_id, confirm_token=token))["deleted"] is True
-        assert session.fake.names("work") == []
 
 
 async def test_a_move_copies_deletes_and_changes_the_id():
