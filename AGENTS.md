@@ -1,6 +1,6 @@
 # AGENTS.md
 
-MCP server for one CardDAV account: contacts, groups and photos, 18 tools. Python 3.14, uv, the official `mcp` SDK.
+MCP server for one CardDAV account: contacts, groups and photos, 18 tools. Python 3.15, uv, the official `mcp` SDK.
 
 ## Structure
 
