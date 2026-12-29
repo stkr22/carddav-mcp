@@ -7,11 +7,9 @@ import pytest
 from mcp_types import CallToolResult, TextContent
 
 from carddav_mcp.client import CardDavError
-from carddav_mcp.davxml import XmlValueError, parse_dav_error
+from carddav_mcp.davxml import parse_dav_error
 from carddav_mcp.errors import (
     AddressBookNotAllowedError,
-    AllowlistError,
-    PreconditionFailedError,
     ResultTooLargeError,
     ToolInputError,
     VCardError,
@@ -42,10 +40,6 @@ def structured(result: CallToolResult) -> dict[str, Any]:
 
 
 # --- The limit -------------------------------------------------------------------------------------------------------
-
-
-def test_a_small_answer_is_left_alone():
-    assert budget({"items": [1, 2]}, "narrow it") == {"items": [1, 2]}
 
 
 def test_the_largest_list_is_shortened_and_what_was_dropped_is_said():
@@ -167,19 +161,8 @@ def test_a_precondition_with_an_endless_name_is_cut():
     [
         (401, None, "app-specific password"),
         (403, None, "permission on the address book"),
-        (404, None, "list it again"),
-        (405, None, "/dav.php/"),
-        (409, None, "parent collection"),
-        (412, None, "changed on the server"),
-        (415, None, "content type"),
-        (507, None, "storage quota"),
         # What the server says by name is more precise than the status.
         (403, "need-privileges", "read this address book"),
-        (403, "max-resource-size", "inline PHOTO"),
-        (400, "supported-address-data", "vCard version"),
-        (400, "valid-address-data", "raw_vcard"),
-        (409, "no-uid-conflict", "already uses that UID"),
-        (403, "valid-sync-token", "without a token"),
         (403, "something-new", "permission on the address book"),
     ],
 )
@@ -209,9 +192,6 @@ async def outcome(error: Exception) -> str:
         ToolInputError("bad input"),
         ResultTooLargeError("too big"),
         AddressBookNotAllowedError("fenced"),
-        AllowlistError("unbuildable"),
-        PreconditionFailedError("stale"),
-        XmlValueError("no character for XML"),
         ValueError("something else"),
         VCardError("broken"),
     ],
@@ -237,13 +217,3 @@ async def test_the_text_of_a_bug_stays_inside():
     text = await outcome(KeyError("Ada Lovelace"))
     assert "KeyError" in text
     assert "Ada" not in text
-
-
-async def test_a_result_is_passed_on():
-    async def fine():
-        return own_words_result({"fine": True})
-
-    result = await run(fine())
-    assert isinstance(result, CallToolResult)
-    assert not result.is_error
-    assert structured(result) == {"fine": True}

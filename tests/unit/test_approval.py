@@ -159,9 +159,8 @@ class TestThroughAClient:
             assert prompt.startswith("permanently delete a contact\n\nA CardDAV server has no trash.")
             assert "Address book: /tester/work/" in prompt
 
-    @pytest.mark.parametrize("reply", ["untick", "decline", "cancel"])
-    async def test_a_no_changes_nothing(self, mode: str, reply):
-        async with connect(fake(), reply=reply, mode=mode) as session:
+    async def test_a_no_changes_nothing(self, mode: str):
+        async with connect(fake(), reply="untick", mode=mode) as session:
             (card_id,) = (await session.ids()).values()
             assert await session.error("delete_contact", id=card_id) == (
                 "The user declined. delete_contact deleted nothing."

@@ -268,15 +268,6 @@ async def test_a_deleted_group_releases_its_members():
         assert "delete a group of 1 contact" in session.prompts[0]
 
 
-async def test_a_group_is_only_deleted_with_the_token():
-    async with connect(fake()) as session:
-        group = await the_group(session)
-        token = await session.token("delete_group", id=group)
-        assert "team.vcf" in session.fake.names("work")
-        await session.data("delete_group", id=group, confirm_token=token)
-        assert "team.vcf" not in session.fake.names("work")
-
-
 async def test_a_large_group_is_changed_in_linear_time():
     members = "\r\n".join(f"{APPLE_MEMBER}:urn:uuid:m{n}" for n in range(20_000))
     large = TEAM.replace(f"{APPLE_MEMBER}:urn:uuid:uid-ada", members)

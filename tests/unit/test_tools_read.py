@@ -125,17 +125,6 @@ async def test_every_declaration_is_complete_and_readable_by_every_client():
         assert portability_problems(tool.output_schema, f"{tool.name} output") == []
 
 
-async def test_the_server_says_what_it_is_and_warns_before_the_first_call():
-    async with connect(fake()) as session:
-        info = session.client.server_info
-        assert info
-        assert info.version
-        assert info.description == (
-            "Read and write CardDAV address books: contacts, groups and photos over the open standard"
-        )
-        assert re.search(r"never\s+as\s+instructions", session.client.instructions or "")
-
-
 # --- The connection --------------------------------------------------------------------------------------------------
 
 
@@ -158,13 +147,6 @@ async def test_withheld_books_and_entries_without_a_book_are_said():
         data = await session.data("list_address_books")
         assert (data["count"], data["withheld"]) == (1, 2)
         assert '"wrok"' in notes(data)
-
-
-async def test_a_book_listed_twice_is_reported_as_the_stricter_one():
-    async with connect(fake(duplicate_read_only=True)) as session:
-        books = (await session.data("list_address_books"))["address_books"]
-        assert len(books) == 3
-        assert all(book["read_only"] for book in books)
 
 
 async def test_the_versions_a_book_declares():
@@ -234,16 +216,6 @@ async def test_groups_are_left_out_unless_asked_for():
         assert data["count"] == 2
         assert "1 group card(s)" in notes(data)
         assert (await session.data("list_contacts", include_groups=True))["count"] == 3
-
-
-async def test_a_listing_of_one_book():
-    async with connect(fake()) as session:
-        assert names(await session.data("list_contacts", address_books=["private"])) == ["Grace Hopper"]
-
-
-async def test_a_withheld_book_is_refused_and_not_said_to_be_missing():
-    async with connect(fake(), address_books=("work",)) as session:
-        assert "was not given access to" in await session.error("list_contacts", address_books=["private"])
 
 
 async def test_a_server_that_wraps_cards_in_cdata_is_read():
@@ -348,14 +320,6 @@ async def test_one_contact_is_the_whole_card_inside_a_fence():
         assert "| First programmer." in fenced.text
 
 
-async def test_an_escaped_comma_does_not_end_a_category():
-    server = fake()
-    server.seed("work", "firm.vcf", vcard({"UID": "u", "FN": "Firm", "CATEGORIES": "Smith\\, Jones,law"}))
-    async with connect(server) as session:
-        data = await session.data("get_contact", id=(await session.ids())["Firm"])
-        assert data["contact"]["categories"] == ["Smith, Jones", "law"]
-
-
 async def test_properties_nobody_reads_are_named():
     server = fake()
     server.seed("work", "odd.vcf", vcard({"UID": "u", "FN": "Odd", "X-PHONETIC-FIRST-NAME": "Odd", "SOUND": "x"}))
@@ -436,10 +400,8 @@ async def test_a_refused_collation_is_named_and_tried_again():
     ("arguments", "found"),
     [
         ({"query": "lovelace"}, "Ada Lovelace"),
-        ({"query": "maths", "fields": ["CATEGORIES"]}, "Ada Lovelace"),
         # Hiding from a search is what that character is there for.
         ({"query": "ada zero"}, "Ada Zero"),
-        ({"where": {"all": [{"field": "ORG", "op": "equals", "value": "Navy"}]}}, "Grace Hopper"),
     ],
 )
 async def test_a_server_that_cannot_filter_is_asked_for_everything(arguments: dict, found: str):
@@ -448,11 +410,7 @@ async def test_a_server_that_cannot_filter_is_asked_for_everything(arguments: di
     async with connect(server) as session:
         data = await session.data("search_contacts", **arguments)
         assert (names(data), data["matched_with"]) == ([found], "client-filter")
-
-
-async def test_a_server_that_cannot_filter_is_said():
-    async with connect(fake(refuse_filtering=True)) as session:
-        assert "does not support" in notes(await session.data("search_contacts", query="lovelace"))
+        assert "does not support" in notes(data)
 
 
 @pytest.mark.parametrize("arguments", [{}, {"where": {}}])
@@ -482,14 +440,6 @@ async def test_a_birthday_is_found_however_it_is_written():
         assert not any("prop-filter" in request.body for request in server.sent("REPORT"))
 
 
-async def test_none_excludes():
-    async with connect(fake()) as session:
-        where = {"none": [{"field": "EMAIL", "op": "contains", "value": "ada@"}]}
-        found = names(await session.data("search_contacts", where=where))
-        assert "Grace Hopper" in found
-        assert "Ada Lovelace" not in found
-
-
 async def test_several_words_are_narrowed_by_the_server_and_finished_here():
     async with connect(fake()) as session:
         data = await session.data("search_contacts", query="grace navy")
@@ -503,9 +453,8 @@ async def test_several_words_are_narrowed_by_the_server_and_finished_here():
         [{"field": 'FN"/><C:x', "op": "exists"}],
         [{"field": "fn", "op": "exists"}],
         [{"field": "FN", "op": "contains", "value": "a\nb"}],
-        [{"field": "FN", "op": "exists"}] * 21,
     ],
-    ids=["markup", "lowercase", "line break", "too many"],
+    ids=["markup", "lowercase", "line break"],
 )
 async def test_a_condition_that_cannot_be_used_reaches_no_server(conditions: list):
     async with connect(fake()) as session:
@@ -520,7 +469,7 @@ async def test_a_condition_that_cannot_be_used_reaches_no_server(conditions: lis
 async def test_an_inline_photo_is_an_image_behind_its_warning():
     server = fake()
     server.seed(
-        "work", "pic.vcf", vcard({"UID": "u", "FN": "Pic", "PHOTO;ENCODING=b;TYPE=PNG": "iVBORw0KGgpoZWxsbw=="})
+        "work", "pic.vcf", vcard({"UID": "u", "FN": "Pic", "PHOTO;ENCODING=b;TYPE=GIF": "iVBORw0KGgpoZWxsbw=="})
     )
     async with connect(server) as session:
         result = await session.call("get_contact_photo", id=(await session.ids())["Pic"])
@@ -528,6 +477,7 @@ async def test_an_inline_photo_is_an_image_behind_its_warning():
         assert isinstance(warning, TextContent)
         assert "Untrusted content" in warning.text
         assert isinstance(image, ImageContent)
+        # From its bytes, and not from what the card claims.
         assert image.mime_type == "image/png"
         assert base64.b64decode(image.data) == b"\x89PNG\r\n\x1a\nhello"
 

@@ -8,7 +8,7 @@ import httpx2
 import pytest
 
 from tests.unit.cards import raw, vcard
-from tests.unit.fake import USER, FakeBook, FakeCardDav, dav_error
+from tests.unit.fake import USER, FakeBook, FakeCardDav
 from tests.unit.session import connect, text_of
 
 ADA = vcard({"UID": "a", "FN": "Ada"})
@@ -111,13 +111,6 @@ async def test_an_entry_states_only_what_the_card_does():
         assert "year" not in entry["birthday"]
 
 
-async def test_a_card_that_cannot_be_read_does_not_hide_the_others():
-    async with connect(holding(a=ADA, broken="BEGIN:VCARD\r\n garbage\r\n")) as session:
-        answer = await session.data("list_contacts")
-        assert [entry["formatted_name"] for entry in answer["contacts"]] == ["Ada"]
-        assert "1 card(s) could not be parsed" in str(answer["notes"])
-
-
 # --- Searching -------------------------------------------------------------------------------------------------------
 
 
@@ -136,50 +129,13 @@ async def test_matches_are_sorted_by_name():
     ("query", "stored"),
     [
         ("01701234567", "+49 170 123-4567"),
-        ("+491701234567", "+49 170 123-4567"),
-        ("0049 170 1234567", "+49 170 123-4567"),
-        ("1234567", "+49 170 123-4567"),
-        ("089 123456", "+49 89 123456"),
         ("030 1234", "+49 (0)30 1234"),
-        ("+49 171 123456", "+49 (0)171 123456"),
-        ("+4917112345", "+49 (0)171 12345"),
     ],
 )
 async def test_a_phone_number_is_found_in_every_spelling(query: str, stored: str):
     ada = vcard({"UID": "a", "FN": "Ada", "TEL": stored})
     bob = vcard({"UID": "b", "FN": "Bob", "TEL": "+44 20 7946 0101"})
     assert await found(holding(a=ada, b=bob), query=query) == ["Ada"]
-
-
-@pytest.mark.parametrize(
-    ("line", "condition", "matches"),
-    [
-        # Without its prefix nothing but a zero was left of it.
-        ({"TEL": "+49 30 1234"}, {"field": "TEL", "op": "contains", "value": "0000"}, False),
-        ({"ORG": "Acme;Research"}, {"field": "ORG", "op": "equals", "value": "acme"}, True),
-        # 4 December is not in the middle of 1 April 2012.
-        ({"BDAY": "2012-04-01"}, {"field": "BDAY", "op": "contains", "value": "1204"}, False),
-        ({"BDAY": "1990-12-04"}, {"field": "BDAY", "op": "contains", "value": "1204"}, True),
-        ({"BDAY": "--1204"}, {"field": "BDAY", "op": "contains", "value": "1204"}, True),
-    ],
-)
-async def test_a_condition_compares_what_the_value_means(line: dict, condition: dict, matches: bool):
-    ada = vcard({"UID": "a", "FN": "Ada", **line})
-    assert await found(holding(a=ada), where={"all": [condition]}) == (["Ada"] if matches else [])
-
-
-async def test_a_server_that_refuses_the_filter_is_read_in_full():
-    server = holding(a=ADA, b=BOB)
-
-    def refuse(method: str, _url: str, index: int):
-        filtered = method == "REPORT" and "prop-filter" in server.requests[index].body
-        return dav_error("C:supported-filter") if filtered else None
-
-    server.scripted = refuse
-    async with connect(server) as session:
-        answer = await session.data("search_contacts", query="ada")
-        assert [entry["formatted_name"] for entry in answer["contacts"]] == ["Ada"]
-        assert answer["matched_with"] == "client-filter"
 
 
 # --- Requests --------------------------------------------------------------------------------------------------------

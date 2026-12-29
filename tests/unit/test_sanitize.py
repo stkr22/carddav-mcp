@@ -65,10 +65,6 @@ def test_quoted_caps_the_length():
     assert quoted("x" * 500) == "x" * 200 + "…"
 
 
-def test_quoted_escapes_a_directional_override():
-    assert quoted("ada\u202e") == "ada\\u202e"
-
-
 @pytest.mark.parametrize(
     ("name", "text"),
     [

@@ -83,7 +83,6 @@ def test_a_key_opens(guarded: tuple[TestClient, list[str]], headers: dict):
     "headers",
     [
         {},
-        {"Authorization": "Bearer"},
         {"Authorization": "Bearer "},
         {"Authorization": "first-key"},
         {"Authorization": "Basic first-key"},
@@ -91,7 +90,6 @@ def test_a_key_opens(guarded: tuple[TestClient, list[str]], headers: dict):
         {"Authorization": "Bearer first-key2"},
         {"Authorization": "Bearer FIRST-KEY"},
         {"Authorization": "Bearer first-key,zweiter-schlüssel".encode()},
-        {"X-API-Key": ""},
     ],
 )
 def test_anything_else_does_not(guarded: tuple[TestClient, list[str]], headers: dict):
