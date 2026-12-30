@@ -71,3 +71,5 @@ All settings, and the URLs of common providers: [docs/configuration.md](docs/con
 
 [GPL-3.0](LICENSE). A Python rewrite of a project by Willi Thiel; the parts that come from it are under the
 [MIT license](LICENSE-MIT).
+
+Version 0.5.0 and earlier were released under the MIT license and stay available under it.
