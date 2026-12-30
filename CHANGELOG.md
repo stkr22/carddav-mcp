@@ -2,6 +2,13 @@
 
 From the next release on, release-please writes the entries from the commit messages.
 
+## [0.5.1](https://github.com/stkr22/carddav-mcp/compare/v0.5.0...v0.5.1) (2026-12-30)
+
+
+### Documentation
+
+* the license is GPL-3.0 from this release on ([#19](https://github.com/stkr22/carddav-mcp/issues/19)) ([a2e6fed](https://github.com/stkr22/carddav-mcp/commit/a2e6fedae481a8a2523974c8baa85d6cb625e558))
+
 ## [0.5.0](https://github.com/stkr22/carddav-mcp/compare/v0.4.1...v0.5.0) (2026-12-29)
 
 
