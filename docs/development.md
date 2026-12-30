@@ -44,3 +44,7 @@ deletes contacts, so it refuses any host but loopback and the two services.
 
 release-please opens a release PR from the conventional commits on `main`. Merging it creates the GitHub release, which
 publishes `ghcr.io/stkr22/carddav-mcp`. The repository needs the secrets `APP_ID` and `APP_PRIVATE_KEY`.
+
+The release PR runs only the lockfile check and the container build (`scope` in `.github/workflows/ci.yml`), because
+the code on `main` already passed the full CI. This relies on the ruleset for `main`: changes only through a PR that is
+up to date, with `ci-ok` as the required check.
